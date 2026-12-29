@@ -1,0 +1,215 @@
+import CloudKit
+import os
+
+public struct CloudKitCloud: PartyCloud {
+    private static let zoneName = "Party"
+    private let container: CKContainer
+
+    /// Uses the container named in Info.plist, which the app and its notification service extension share.
+    public init() {
+        let id = Bundle.main.object(forInfoDictionaryKey: "CloudKitContainer") as! String
+        container = CKContainer(identifier: id)
+    }
+
+    public func me() async throws(CloudError) -> MemberID {
+        try await container.request { MemberID(rawValue: try await $0.userRecordID().recordName) }
+    }
+
+    public func currentZone() async throws(CloudError) -> (any PartyZone)? {
+        for database in [container.sharedCloudDatabase, container.privateCloudDatabase] {
+            let zones = try await database.request { try await $0.allRecordZones() }
+            guard let zone = zones.first(where: { $0.zoneID.zoneName == Self.zoneName }) else { continue }
+            return CloudKitZone(database: database, id: zone.zoneID)
+        }
+        return nil
+    }
+
+    public func createZone() async throws(CloudError) -> any PartyZone {
+        let database = container.privateCloudDatabase
+        let saved = try await database.request { try await $0.save(CKRecordZone(zoneName: Self.zoneName)) }
+        let zone = CloudKitZone(database: database, id: saved.zoneID)
+        // A new container learns what a ride is from the first one it saves, and may refuse to watch for any before that.
+        try await zone.save([Ride.emptyRecord(for: me(), in: zone.id)], policy: .changedKeys)
+        return zone
+    }
+
+    public func join(_ invitation: URL) async throws(CloudError) -> any PartyZone {
+        let zoneID = try await container.request { container in
+            do {
+                let metadata = try await container.shareMetadata(for: invitation)
+                guard metadata.participantRole != .owner else { throw CloudError.badInvitation }
+                if metadata.participantStatus != .accepted {
+                    _ = try await container.accept(metadata)
+                }
+                return metadata.share.recordID.zoneID
+            } catch CKError.unknownItem, CKError.permissionFailure, CKError.participantMayNeedVerification, CKError.invalidArguments {
+                throw CloudError.badInvitation
+            }
+        }
+        let database = container.sharedCloudDatabase
+        // Accepting can be done before the zone is there: see `CKAcceptSharesOperation`.
+        for _ in 0..<10 {
+            do throws(CloudError) {
+                _ = try await database.request { try await $0.recordZone(for: zoneID) }
+                break
+            } catch .partyGone {
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        return CloudKitZone(database: database, id: zoneID)
+    }
+}
+
+struct CloudKitZone: PartyZone {
+    let database: CKDatabase
+    let id: CKRecordZone.ID
+
+    var isOwner: Bool { database.databaseScope == .private }
+
+    func records() async throws(CloudError) -> [CKRecord] {
+        try await database.request { database in
+            var records: [CKRecord.ID: CKRecord] = [:]
+            var token: CKServerChangeToken?
+            var isIncomplete = true
+            while isIncomplete {
+                let page = try await database.recordZoneChanges(inZoneWith: id, since: token)
+                for (id, result) in page.modificationResultsByID {
+                    records[id] = try result.get().record
+                }
+                for deletion in page.deletions {
+                    records[deletion.recordID] = nil
+                }
+                token = page.changeToken
+                isIncomplete = page.moreComing
+            }
+            return Array(records.values)
+        }
+    }
+
+    func save(_ records: [CKRecord], policy: CKModifyRecordsOperation.RecordSavePolicy) async throws(CloudError) {
+        try await database.request { database in
+            let results = try await database.modifyRecords(saving: records, deleting: [], savePolicy: policy).saveResults
+            let failures = results.compactMapValues { if case .failure(let error) = $0 { error } else { nil } }
+            // As a single error, so that `CloudError` can tell the cause from its consequences.
+            if !failures.isEmpty { throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: failures]) }
+        }
+    }
+
+    func delete(recordsNamed names: [String]) async throws(CloudError) {
+        let ids = names.map { CKRecord.ID(recordName: $0, zoneID: id) }
+        try await database.request { database in
+            let results = try await database.modifyRecords(saving: [], deleting: ids, atomically: false).deleteResults
+            for result in results.values {
+                do {
+                    try result.get()
+                } catch CKError.unknownItem {
+                    // Already gone, which is all anyone wanted.
+                }
+            }
+        }
+    }
+
+    func invitation() async throws(CloudError) -> URL {
+        if let url = try await currentShare()?.url { return url }
+        let share = CKShare(recordZoneID: id)
+        share.publicPermission = .readWrite
+        share[CKShare.SystemFieldKey.title] = "Tuber"
+        let saved = try await database.request { database in
+            try await database.modifyRecords(saving: [share], deleting: []).saveResults[share.recordID]?.get() as? CKShare
+        }
+        guard let url = saved?.url else { throw .unavailable(retryAfter: nil) }
+        return url
+    }
+
+    private func currentShare() async throws(CloudError) -> CKShare? {
+        try await database.request { database in
+            do {
+                return try await database.record(for: CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: id)) as? CKShare
+            } catch CKError.unknownItem {
+                return nil
+            }
+        }
+    }
+
+    func subscribe() async throws(CloudError) {
+        // Everyone starts out in a party of their own, and an ID has to be unique across both databases.
+        let subscription = CKDatabaseSubscription(subscriptionID: isOwner ? "own-rides" : "shared-rides")
+        subscription.recordType = Ride.recordType
+        let info = CKSubscription.NotificationInfo()
+        // The notification service extension replaces this with who and what. It shows as is if iCloud is out of reach.
+        info.title = "Tuber"
+        info.alertBody = "There’s news about a ride."
+        info.soundName = "default"
+        info.shouldSendMutableContent = true
+        subscription.notificationInfo = info
+        _ = try await database.request { try await $0.save(subscription) }
+    }
+
+    func leave() async throws(CloudError) {
+        guard isOwner else { return try await delete(recordsNamed: [CKRecordNameZoneWideShare]) }
+        _ = try await database.request { try await $0.deleteRecordZone(withID: id) }
+    }
+}
+
+extension CKContainer {
+    fileprivate func request<Response>(
+        _ body: @Sendable (CKContainer) async throws -> Response
+    ) async throws(CloudError) -> Response {
+        do {
+            return try await configuredWith(configuration: .interactive, body: body)
+        } catch {
+            throw CloudError(error)
+        }
+    }
+}
+
+extension CKDatabase {
+    fileprivate func request<Response>(
+        _ body: @Sendable (CKDatabase) async throws -> Response
+    ) async throws(CloudError) -> Response {
+        do {
+            return try await configuredWith(configuration: .interactive, body: body)
+        } catch {
+            let error = CloudError(error)
+            throw error == .storageFull && databaseScope == .shared ? .hostStorageFull : error
+        }
+    }
+}
+
+extension CKOperation.Configuration {
+    /// For someone waiting on the answer. CloudKit's defaults pause in Low Power Mode and retry for up to a week.
+    fileprivate static var interactive: CKOperation.Configuration {
+        let configuration = CKOperation.Configuration()
+        configuration.qualityOfService = .userInitiated
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 15
+        return configuration
+    }
+}
+
+extension CloudError {
+    init(_ error: any Error) {
+        // The log gets the whole story. `CloudError` only keeps what the app can act on.
+        Logger(subsystem: "Tuber", category: "iCloud").error("\(error, privacy: .public)")
+        switch error {
+        case let error as CloudError: self = error
+        case let error as CKError: self.init(error)
+        default: self = .unavailable(retryAfter: nil)
+        }
+    }
+
+    private init(_ error: CKError) {
+        switch error.code {
+        case .partialFailure:
+            // Every other item in the batch fails with `batchRequestFailed`, which says nothing about why.
+            let causes = error.partialErrorsByItemID?.values.compactMap { $0 as? CKError } ?? []
+            let cause = causes.first { $0.code != .batchRequestFailed }
+            self = cause.map(CloudError.init) ?? .unavailable(retryAfter: error.retryAfterSeconds)
+        case .notAuthenticated, .accountTemporarilyUnavailable: self = .signedOut
+        case .zoneNotFound, .userDeletedZone: self = .partyGone
+        case .serverRecordChanged: self = .conflict
+        case .quotaExceeded: self = .storageFull
+        default: self = .unavailable(retryAfter: error.retryAfterSeconds)
+        }
+    }
+}

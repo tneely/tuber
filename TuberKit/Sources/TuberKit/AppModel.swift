@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Gets this phone into a party, and keeps it there.
+/// Gets this phone into its parties, and keeps it there.
 @MainActor @Observable
 public final class AppModel {
     public enum Screen {
@@ -11,12 +11,20 @@ public final class AppModel {
         case welcome
         /// On the way into someone else's party.
         case linking
-        case party(PartySession)
+        case party(Parties)
     }
 
-    struct AlreadyLinked: LocalizedError {
-        var errorDescription: String? { "You’re already in a party" }
-        var recoverySuggestion: String? { "To add someone to it, have them scan its code instead. To join theirs, leave yours first." }
+    /// Where this person wants to go, until this phone has taken them there or knows that the way leads nowhere.
+    private enum Errand {
+        case join(URL)
+        /// `zone` makes sure that trying again doesn't start another one.
+        case startParty(zone: String, name: String)
+    }
+
+    struct PartyOver: LocalizedError {
+        let title: String
+        var errorDescription: String? { "“\(title)” is over" }
+        var recoverySuggestion: String? { CloudError.partyGone.recoverySuggestion }
     }
 
     public private(set) var screen = Screen.loading
@@ -27,20 +35,23 @@ public final class AppModel {
     public let location: any LocationSource
 
     private let cloud: any PartyCloud
+    private let memory: any PhoneMemory
     private let time: Time
-    /// The way into someone else's party, until this phone has taken it or knows that it leads nowhere.
-    private var invitation: URL?
+    private let background: BackgroundLocation
+    private var errand: Errand?
     private var lastMove: Task<Void, Never>?
     private var upkeep: Task<Void, Never>?
 
     public convenience init(cloud: any PartyCloud, location: any LocationSource) {
-        self.init(cloud: cloud, location: location, time: Time())
+        self.init(cloud: cloud, location: location, memory: UserDefaults.standard, time: Time())
     }
 
-    init(cloud: any PartyCloud, location: any LocationSource, time: Time) {
+    init(cloud: any PartyCloud, location: any LocationSource, memory: any PhoneMemory, time: Time) {
         self.cloud = cloud
         self.location = location
+        self.memory = memory
         self.time = time
+        background = BackgroundLocation(source: location)
     }
 
     /// Shows the party this person belongs in, which is up to iCloud.
@@ -53,7 +64,7 @@ public final class AppModel {
         switch screen {
         case .loading, .welcome, .linking: break
         case .unavailable: Task { await start() }
-        case .party(let session): session.wake()
+        case .party(let parties): parties.wake()
         }
     }
 
@@ -64,21 +75,32 @@ public final class AppModel {
 
     /// Joins the party behind a scanned code, as soon as there is a name to join with.
     public func open(_ invitation: URL) async {
-        self.invitation = invitation
+        errand = .join(invitation)
         await start()
     }
 
-    public func leave() async {
+    public func startParty(named name: String) async {
+        errand = .startParty(zone: "Party-\(UUID().uuidString)", name: name)
+        await start()
+    }
+
+    /// Turns to another party, now or as soon as it has loaded.
+    public func show(_ party: PartyID) {
+        memory.selectedParty = party
+        if case .party(let parties) = screen { parties.select(party) }
+    }
+
+    public func leave(_ session: PartySession) async {
         await move { [self] in
-            guard case .party(let session) = screen else { return }
+            guard case .party(let parties) = screen, parties.all.contains(where: { $0 === session }) else { return }
             screen = .loading
             try await session.leave()
         }
     }
 
     public func rename(to name: String) async throws(CloudError) {
-        guard case .party(let session) = screen else { return }
-        try await session.introduce(name)
+        guard case .party(let parties) = screen else { return }
+        for session in parties.all { try await session.introduce(name) }
         self.name = name
     }
 
@@ -96,8 +118,8 @@ public final class AppModel {
         let isRetry = if case .unavailable = screen { true } else { false }
         let move = Task { [lastMove] in
             await lastMove?.value
-            // The attempt before this one has got through. Starting over would replace its session, even in mid-ride.
-            if isRetry, invitation == nil, case .party = screen { return }
+            // The attempt before this one has got through. Starting over would replace its sessions, even in mid-ride.
+            if isRetry, errand == nil, case .party = screen { return }
             upkeep?.cancel()
             await attempt(step)
             await arrive()
@@ -107,16 +129,15 @@ public final class AppModel {
     }
 
     private func arrive() async {
+        background.beginLoading()
         do throws(CloudError) {
-            guard let session = try await findParty() else {
-                location.runsInBackground = false
-                return screen = .welcome
-            }
-            show(.party(session)) { [self] in
-                await session.run()
-                guard !Task.isCancelled else { return }
-                screen = .loading
-                if session.trouble == .partyGone { problem = CloudError.partyGone }
+            let sessions = try await findParties()
+            background.finishLoading(sessions.map(\.id))
+            guard !sessions.isEmpty else { return screen = .welcome }
+            let parties = Parties(sessions, selection: memory.selectedParty)
+            show(.party(parties)) { [self] in
+                await parties.run { problem = PartyOver(title: $0.title) }
+                if !Task.isCancelled { screen = .loading }
             }
         } catch {
             // Tries again by itself, because iOS can relaunch Tuber in the background during a ride, with nobody looking.
@@ -133,57 +154,53 @@ public final class AppModel {
         }
     }
 
-    /// The party this person is in, the one they are invited to, or else one of their own. `nil` if that takes a name first.
-    private func findParty() async throws(CloudError) -> PartySession? {
-        let current = try await currentSession()
-        if let current, let member = current.party.members[current.me] {
-            name = member.name
-            guard invitation != nil else { return current }
-            guard current.others.isEmpty else {
-                invitation = nil
-                problem = AlreadyLinked()
-                return current
-            }
-        }
-        guard let name else { return nil }
-        let session = try await sessionToEnter(from: current)
-        try await session.introduce(name)
-        try await session.refresh()
-        return session
-    }
-
-    private func currentSession() async throws(CloudError) -> PartySession? {
-        guard let zone = try await cloud.currentZone() else { return nil }
-        let session = try await session(in: zone)
-        do throws(CloudError) {
+    /// The parties this person is in, including the one they are on their way to, or else a new one of their own. Empty if that takes a
+    /// name first.
+    private func findParties() async throws(CloudError) -> [PartySession] {
+        let me = try await cloud.me()
+        let loaded = try await cloud.parties { [self] zone async throws(CloudError) in
+            let session = await session(in: zone, for: me)
             try await session.refresh()
-        } catch .partyGone {
-            return nil
+            return session
         }
-        return session
+        var sessions = loaded.values.sorted { $0.title < $1.title }
+        name = sessions.lazy.compactMap(\.ownName).first ?? name
+        guard let name else { return [] }
+        try await runErrand(from: &sessions, for: me)
+        if sessions.isEmpty { sessions = [session(in: try await cloud.createZone(named: "Party-\(UUID().uuidString)"), for: me)] }
+        for session in sessions where session.ownName == nil {
+            try await session.introduce(name)
+            try await session.refresh()
+        }
+        return sessions
     }
 
-    /// Decides for someone who has nothing to lose: `current` is an empty party, or one they are only halfway into or out of.
-    private func sessionToEnter(from current: PartySession?) async throws(CloudError) -> PartySession {
-        if let invitation {
+    private func runErrand(from sessions: inout [PartySession], for me: MemberID) async throws(CloudError) {
+        let zone: any PartyZone
+        switch errand {
+        case nil: return
+        case .join(let invitation):
             screen = .linking
             // Before joining, so that a code this phone showed earlier can't lead anyone into a party with nobody in it.
-            try await current?.leave()
+            for session in sessions where session.isExpendable { try await session.leave() }
+            sessions.removeAll(where: \.isExpendable)
             do throws(CloudError) {
-                let zone = try await cloud.join(invitation)
-                self.invitation = nil
-                return try await session(in: zone)
+                zone = try await cloud.join(invitation)
             } catch where error == .badInvitation || error == .partyGone {
-                self.invitation = nil
-                problem = error
+                errand = nil
+                return problem = error
             }
-        } else if let current {
-            return current
+        case .startParty(let name, let title):
+            screen = .loading
+            zone = try await cloud.createZone(named: name)
+            try await session(in: zone, for: me).rename(to: title)
         }
-        return try await session(in: cloud.createZone())
+        errand = nil
+        memory.selectedParty = PartyID(zone.id)
+        if !sessions.contains(where: { $0.id == PartyID(zone.id) }) { sessions.append(session(in: zone, for: me)) }
     }
 
-    private func session(in zone: any PartyZone) async throws(CloudError) -> PartySession {
-        PartySession(me: try await cloud.me(), zone: zone, location: location, time: time)
+    private func session(in zone: any PartyZone, for me: MemberID) -> PartySession {
+        PartySession(me: me, zone: zone, location: background, time: time)
     }
 }

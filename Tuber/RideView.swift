@@ -5,29 +5,24 @@ struct RideView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     let session: PartySession
+    let parties: Parties
+    let showParties: () -> Void
     @State private var alerts = AlertPermission()
-    @State private var isShowingParty = false
 
     var body: some View {
         RideMap(session: session)
-            .overlay(alignment: .topTrailing) {
-                Button("Party", systemImage: "person.2.fill") { isShowingParty = true }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .padding()
+            .overlay(alignment: .topLeading) {
+                // Leaves room for the map's own button.
+                PartyButton(title: session.title, action: showParties).padding().padding(.trailing, 56)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 12) {
                     warnings
+                    ForEach(parties.asking) { OtherPartyNotice(session: $0) }
                     RideCard(session: session, hearsAlerts: !alerts.isDenied)
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 8)
-            }
-            .sheet(isPresented: $isShowingParty) {
-                // Passed on explicitly, because the sheet outlives this view when the party ends.
-                PartyView(session: session).environment(model)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -39,18 +34,62 @@ struct RideView: View {
 
     @ViewBuilder private var warnings: some View {
         if let trouble = session.trouble {
-            Warning { Label(trouble.localizedDescription, systemImage: "icloud.slash").font(.subheadline) }
+            Notice { Label(trouble.localizedDescription, systemImage: "icloud.slash").font(.subheadline) }
         }
         if alerts.isDenied {
-            Warning { SettingsPrompt(title: "You won’t hear when someone needs a ride or is on the way", symbol: "bell.slash") }
+            Notice { SettingsPrompt(title: "You won’t hear when someone needs a ride or is on the way", symbol: "bell.slash") }
         }
         if model.location.isDenied {
-            Warning { SettingsPrompt(title: "Nobody can see where to find you", symbol: "location.slash") }
+            Notice { SettingsPrompt(title: "Nobody can see where to find you", symbol: "location.slash") }
         }
     }
 }
 
-private struct Warning<Content: View>: View {
+/// Which party is on screen, and the way to everything else.
+struct PartyButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).fontWeight(.semibold).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .tint(.primary)
+        .accessibilityHint("Shows your parties")
+    }
+}
+
+/// Someone asking in a party that isn't on screen.
+private struct OtherPartyNotice: View {
+    @Environment(AppModel.self) private var model
+    let session: PartySession
+
+    var body: some View {
+        Button {
+            model.show(session.id)
+        } label: {
+            Notice {
+                HStack {
+                    VStack(alignment: .leading) {
+                        if let ask = session.phase.asks.first { Text(session.party.question(ask)).fontWeight(.medium) }
+                        Text(session.title).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.tint)
+                }
+                .font(.subheadline)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct Notice<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {

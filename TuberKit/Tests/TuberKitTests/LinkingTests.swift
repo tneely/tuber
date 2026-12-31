@@ -64,7 +64,7 @@ struct LinkingTests {
         let phones = try await world.party(of: "Taylor", "Alex", "Sam")
         #expect(phones[2].others == ["Alex", "Taylor"])
         let code = try await phones[0].code()
-        await phones[0].model.leave()
+        try await phones[0].leave()
 
         let robin = await phone(of: "Robin")
         await robin.scan(code)
@@ -99,17 +99,6 @@ struct LinkingTests {
         await taylor.scan(try await taylor.code())
         #expect(taylor.model.problem as? CloudError == .badInvitation)
         #expect(taylor.others == [])
-    }
-
-    @Test func nobodyLeavesTheirPartyByScanningACode() async throws {
-        let phones = try await world.party(of: "Taylor", "Alex")
-        let sam = await phone(of: "Sam")
-        await phones[0].scan(try await sam.code())
-        #expect(phones[0].model.problem is AppModel.AlreadyLinked)
-        #expect(phones[0].others == ["Alex"])
-
-        await phones[0].model.leave()
-        #expect(phones[0].others == [])
     }
 
     /// Each could end up in the other's party, looking linked but never seeing the other's requests.
@@ -239,7 +228,7 @@ struct LinkingTests {
         await world.advance(by: .seconds(15))
         #expect(phones[0].others == ["Alex"])
 
-        await phones[1].model.leave()
+        try await phones[1].leave()
         #expect(phones[1].model.name == "Alex")
     }
 
@@ -256,7 +245,7 @@ struct LinkingTests {
         try await phones[2].take(.cancel, on: phones[2].phase?.ride)
         await world.settle()
 
-        await phones[2].model.leave()
+        try await phones[2].leave()
         await world.advance(by: .seconds(15))
         #expect(phones[0].others == ["Alex"])
         #expect(phones[2].others == [])
@@ -272,17 +261,17 @@ struct LinkingTests {
         #expect(world.peopleFollowed == [phones[1].member])
 
         try await phones[1].take(.cancel, on: phones[1].phase?.ride)
-        await phones[1].model.leave()
+        try await phones[1].leave()
         #expect(world.peopleFollowed.isEmpty)
     }
 
     @Test func endingAPartyLetsEveryoneGo() async throws {
         let phones = try await world.party(of: "Taylor", "Alex")
-        await phones[0].model.leave()
+        try await phones[0].leave()
         await world.advance(by: .seconds(15))
         #expect(phones.map(\.others) == [[], []])
         #expect(phones[0].model.problem == nil)
-        #expect(phones[1].model.problem as? CloudError == .partyGone)
+        #expect(phones[1].model.problem is AppModel.PartyOver)
 
         await phones[1].scan(try await phones[0].code())
         await world.advance(by: .seconds(3))
@@ -292,7 +281,7 @@ struct LinkingTests {
     /// A new party is in the same place in iCloud as the last one of whoever started it.
     @Test func goingStraightFromOnePartyToTheNext() async throws {
         let phones = try await world.party(of: "Taylor", "Alex")
-        await phones[0].model.leave()
+        try await phones[0].leave()
         await phones[1].scan(try await phones[0].code())
         await world.advance(by: .seconds(15))
         #expect(phones[0].others == ["Alex"])
@@ -305,7 +294,7 @@ struct LinkingTests {
         phones[1].network.failOnce(.heldReply)
         async let start: Void = phones[1].model.start()
         await phones[1].network.waitUntilHoldingReply()
-        await phones[0].model.leave()
+        try await phones[0].leave()
         phones[1].network.releaseReply()
         await start
         #expect(phones[1].others == [])
@@ -313,7 +302,7 @@ struct LinkingTests {
 
     @Test func nobodyCanUseAPartyThatIsOver() async throws {
         let phones = try await world.party(of: "Taylor", "Alex")
-        await phones[0].model.leave()
+        try await phones[0].leave()
         phones[1].network.failOnce(.heldReply, after: 1)
         phones[1].model.wake()
         await phones[1].network.waitUntilHoldingReply()
@@ -326,11 +315,11 @@ struct LinkingTests {
     @Test func nobodyCanUseAPartyTheyAreLeaving() async throws {
         let phones = try await world.party(of: "Taylor", "Alex")
         phones[1].network.failOnce(.heldReply)
-        async let leaving: Void = phones[1].model.leave()
+        async let leaving: Void = phones[1].leave()
         await phones[1].network.waitUntilHoldingReply()
         #expect(phones[1].session == nil)
         phones[1].network.releaseReply()
-        await leaving
+        try await leaving
         #expect(phones[1].others == [])
     }
 
@@ -338,7 +327,7 @@ struct LinkingTests {
     func losingTheConnectionWhileLeaving(step: Int, fault: SimulatedNetwork.Fault) async throws {
         let phones = try await world.party(of: "Taylor", "Alex")
         phones[1].network.failOnce(fault, after: step)
-        await phones[1].model.leave()
+        try await phones[1].leave()
         await world.advance(by: .seconds(15))
         #expect(phones[1].model.problem is CloudError)
         #expect(phones[1].model.name == "Alex")
@@ -347,17 +336,16 @@ struct LinkingTests {
     }
 
     /// Whoever is halfway out of a party has to leave it for good before joining another.
-    @Test func nobodyIsInTwoPartiesAtOnce() async throws {
+    @Test func leavingIsNotLeftHalfDone() async throws {
         let phones = try await world.party(of: "Taylor", "Alex")
         let sam = await phone(of: "Sam")
         phones[1].network.failOnce(.lostRequest, after: 1)
-        async let leaving: Void = phones[1].model.leave()
+        async let leaving: Void = phones[1].leave()
         async let scan: Void = phones[1].scan(try await sam.code())
         _ = try await (leaving, scan)
         await world.advance(by: .seconds(30))
-        #expect(phones[1].others == ["Sam"])
+        #expect(phones[1].titles == ["Sam"])
         #expect(phones[0].others == [])
-        let zones = world.icloud.zones.values
-        #expect(zones.filter { $0.everyone.contains(phones[1].member) }.count == 1)
+        #expect(world.icloud.zones(of: phones[1].member).count == 1)
     }
 }

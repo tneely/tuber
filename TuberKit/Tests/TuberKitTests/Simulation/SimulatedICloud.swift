@@ -14,7 +14,7 @@ final class SimulatedICloud {
         var everyone: Set<MemberID> { guests.union([owner]) }
     }
 
-    /// Covers one of a person's two databases: the party they started, or the one they joined.
+    /// Covers one of a person's two databases: the parties they started, or the ones they joined.
     private struct Subscription: Hashable {
         let member: MemberID
         let isOwner: Bool
@@ -25,23 +25,24 @@ final class SimulatedICloud {
 
     private(set) var zones: [CKRecordZone.ID: Zone] = [:]
     /// Every version of every ride iCloud ever accepted, in order.
-    private(set) var rideHistory: [Ride] = []
+    private(set) var rideHistories: [CKRecordZone.ID: [Ride]] = [:]
     private var subscriptions: Set<Subscription> = []
     var membersWithFullStorage: Set<MemberID> = []
     /// People iCloud owes an alert. A set, because it coalesces them.
     var pendingAlerts: Set<MemberID> = []
 
+    var rideHistory: [Ride] { rideHistories.values.flatMap { $0 } }
+
     func party(in zone: CKRecordZone.ID) -> Party {
         Party(zones[zone]?.records.values.map { $0 } ?? [])
     }
 
-    func zone(of member: MemberID) -> CKRecordZone.ID? {
-        let joined = zones.first { $0.value.guests.contains(member) }
-        return joined?.key ?? zones.first { $0.value.owner == member }?.key
+    func zones(of member: MemberID) -> [CKRecordZone.ID] {
+        zones.filter { $0.value.everyone.contains(member) }.map(\.key)
     }
 
-    func createZone(ownedBy member: MemberID) -> CKRecordZone.ID {
-        let id = CKRecordZone.ID(zoneName: "Party", ownerName: member.rawValue)
+    func createZone(ownedBy member: MemberID, named name: String) -> CKRecordZone.ID {
+        let id = CKRecordZone.ID(zoneName: name, ownerName: member.rawValue)
         if zones[id] == nil { zones[id] = Zone(owner: member) }
         return id
     }
@@ -76,7 +77,7 @@ final class SimulatedICloud {
             let saved = copy(record)
             saved[Self.changeTag] = (tag(of: record) ?? 0) + 1
             zones[id]?.records[record.recordID.recordName] = saved
-            if let ride = saved.value(as: Ride.self) { rideHistory.append(ride) }
+            if let ride = saved.value(as: Ride.self) { rideHistories[id, default: []].append(ride) }
             alert(about: saved, in: id, exceptFor: member)
         }
     }
@@ -215,13 +216,12 @@ struct SimulatedAccount: PartyCloud {
         try await network.send { member }
     }
 
-    func currentZone() async throws(CloudError) -> (any PartyZone)? {
-        let id = try await network.send { icloud.zone(of: member) }
-        return id.map(zone)
+    func zones() async throws(CloudError) -> [any PartyZone] {
+        try await network.send { icloud.zones(of: member) }.map(zone)
     }
 
-    func createZone() async throws(CloudError) -> any PartyZone {
-        zone(try await network.send { icloud.createZone(ownedBy: member) })
+    func createZone(named name: String) async throws(CloudError) -> any PartyZone {
+        zone(try await network.send { icloud.createZone(ownedBy: member, named: name) })
     }
 
     func join(_ invitation: URL) async throws(CloudError) -> any PartyZone {

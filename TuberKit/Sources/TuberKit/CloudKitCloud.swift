@@ -1,8 +1,9 @@
 import CloudKit
+import Synchronization
 import os
 
 public struct CloudKitCloud: PartyCloud {
-    private static let zoneName = "Party"
+    private static let zonePrefix = "Party"
     private let container: CKContainer
 
     /// Uses the container named in Info.plist, which the app and its notification service extension share.
@@ -15,21 +16,21 @@ public struct CloudKitCloud: PartyCloud {
         try await container.request { MemberID(rawValue: try await $0.userRecordID().recordName) }
     }
 
-    public func currentZone() async throws(CloudError) -> (any PartyZone)? {
+    public func zones() async throws(CloudError) -> [any PartyZone] {
+        var zones: [any PartyZone] = []
         for database in [container.sharedCloudDatabase, container.privateCloudDatabase] {
-            let zones = try await database.request { try await $0.allRecordZones() }
-            guard let zone = zones.first(where: { $0.zoneID.zoneName == Self.zoneName }) else { continue }
-            return CloudKitZone(database: database, id: zone.zoneID)
+            let ids = try await database.request { try await $0.allRecordZones() }.map(\.zoneID)
+            zones += ids.filter { $0.zoneName.hasPrefix(Self.zonePrefix) }.map { CloudKitZone(database: database, id: $0) }
         }
-        return nil
+        return zones
     }
 
-    public func createZone() async throws(CloudError) -> any PartyZone {
+    public func createZone(named name: String) async throws(CloudError) -> any PartyZone {
         let database = container.privateCloudDatabase
-        let saved = try await database.request { try await $0.save(CKRecordZone(zoneName: Self.zoneName)) }
+        let saved = try await database.request { try await $0.save(CKRecordZone(zoneName: name)) }
         let zone = CloudKitZone(database: database, id: saved.zoneID)
         // A new container learns what a ride is from the first one it saves, and may refuse to watch for any before that.
-        try await zone.save([Ride.emptyRecord(for: me(), in: zone.id)], policy: .changedKeys)
+        try await zone.save([Ride.emptyRecord(for: me().rawValue, in: zone.id)], policy: .changedKeys)
         return zone
     }
 
@@ -61,28 +62,54 @@ public struct CloudKitCloud: PartyCloud {
 }
 
 struct CloudKitZone: PartyZone {
+    /// What was in the zone at some point. The token stands for that point, so the two belong together.
+    private struct Snapshot {
+        var records: [CKRecord.ID: CKRecord] = [:]
+        var token: CKServerChangeToken?
+    }
+
+    private final class Cache: Sendable {
+        let latest = Mutex(Snapshot())
+    }
+
     let database: CKDatabase
     let id: CKRecordZone.ID
+    private let cache = Cache()
+
+    init(database: CKDatabase, id: CKRecordZone.ID) {
+        self.database = database
+        self.id = id
+    }
 
     var isOwner: Bool { database.databaseScope == .private }
 
+    /// Only loads what has changed since the last time, because a party's history keeps growing.
     func records() async throws(CloudError) -> [CKRecord] {
         try await database.request { database in
-            var records: [CKRecord.ID: CKRecord] = [:]
-            var token: CKServerChangeToken?
-            var isIncomplete = true
-            while isIncomplete {
-                let page = try await database.recordZoneChanges(inZoneWith: id, since: token)
-                for (id, result) in page.modificationResultsByID {
-                    records[id] = try result.get().record
-                }
-                for deletion in page.deletions {
-                    records[deletion.recordID] = nil
-                }
-                token = page.changeToken
-                isIncomplete = page.moreComing
+            var snapshot = cache.latest.withLock { $0 }
+            do {
+                try await update(&snapshot, from: database)
+            } catch CKError.changeTokenExpired {
+                snapshot = Snapshot()
+                try await update(&snapshot, from: database)
             }
-            return Array(records.values)
+            cache.latest.withLock { [snapshot] in $0 = snapshot }
+            return Array(snapshot.records.values)
+        }
+    }
+
+    private func update(_ snapshot: inout Snapshot, from database: CKDatabase) async throws {
+        var isIncomplete = true
+        while isIncomplete {
+            let page = try await database.recordZoneChanges(inZoneWith: id, since: snapshot.token)
+            for (id, result) in page.modificationResultsByID {
+                snapshot.records[id] = try result.get().record
+            }
+            for deletion in page.deletions {
+                snapshot.records[deletion.recordID] = nil
+            }
+            snapshot.token = page.changeToken
+            isIncomplete = page.moreComing
         }
     }
 
@@ -132,7 +159,7 @@ struct CloudKitZone: PartyZone {
     }
 
     func subscribe() async throws(CloudError) {
-        // Everyone starts out in a party of their own, and an ID has to be unique across both databases.
+        // One covers every party in the same database, and an ID has to be unique across both databases.
         let subscription = CKDatabaseSubscription(subscriptionID: isOwner ? "own-rides" : "shared-rides")
         subscription.recordType = Ride.recordType
         let info = CKSubscription.NotificationInfo()

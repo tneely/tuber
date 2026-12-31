@@ -39,7 +39,7 @@ final class World {
         phones.forEach { $0.location.move(to: 1) }
         try await phones[1].requestRide()
         await settle()
-        try await phones[0].take(.accept, on: phones[0].requests.first)
+        try await phones[0].take(.accept, on: phones[0].asks.first)
         await settle()
         return (phones[0], phones[1])
     }
@@ -83,6 +83,7 @@ final class Phone {
     let member: MemberID
     let network: SimulatedNetwork
     let location = SimulatedLocation()
+    let memory = SimulatedMemory()
     private(set) var clock: SimulatedClock
     private(set) var model: AppModel
     private(set) var alerts: [Announcement] = []
@@ -99,7 +100,7 @@ final class Phone {
         network = SimulatedNetwork(clock: clock)
         account = SimulatedAccount(member: member, icloud: icloud, network: network)
         alertService = SimulatedAccount(member: member, icloud: icloud, network: SimulatedNetwork(clock: clock))
-        model = AppModel(cloud: account, location: location, time: Time(now: { time.date }, clock: clock))
+        model = AppModel(cloud: account, location: location, memory: memory, time: Time(now: { time.date }, clock: clock))
     }
 
     var isInBackground: Bool {
@@ -117,22 +118,28 @@ final class Phone {
         return clock.isAnyoneSleeping || network.isHoldingReply
     }
 
-    var session: PartySession? {
-        guard case .party(let session) = model.screen else { return nil }
-        return session
+    var parties: Parties? {
+        guard case .party(let parties) = model.screen else { return nil }
+        return parties
     }
 
-    /// The names of everyone else in the party, or `nil` without one.
+    /// The party on screen.
+    var session: PartySession? { parties?.current }
+    /// What each party is called on this phone.
+    var titles: [String] { parties?.all.map(\.title).sorted() ?? [] }
+
+    /// The names of everyone else in the party on screen, or `nil` without one.
     var others: [String]? { session?.others.map(\.name) }
     var phase: Phase? { session?.phase }
-    var requests: [Ride] { phase?.requests ?? [] }
+    var asks: [Ride] { phase?.asks ?? [] }
 
     /// Starts Tuber afresh, the way iOS does after stopping it. Everything it needs to know is in iCloud.
     func relaunch(scanning code: URL? = nil) async {
         // Nobody moves the old clock's sleepers any more, so the app this replaces stops.
         clock = SimulatedClock(time: time)
         network.clock = clock
-        model = AppModel(cloud: account, location: location, time: Time(now: { [time] in time.date }, clock: clock))
+        let now = { @Sendable [time] in time.date }
+        model = AppModel(cloud: account, location: location, memory: memory, time: Time(now: now, clock: clock))
         async let start: Void = model.start()
         if let code { await scan(code) }
         await start
@@ -150,8 +157,21 @@ final class Phone {
         await model.open(code)
     }
 
-    func requestRide() async throws {
-        try await #require(session).requestRide()
+    /// Turns to the party with that title.
+    func show(_ title: String) throws {
+        model.show(try #require(parties?.all.first { $0.title == title }).id)
+    }
+
+    func leave() async throws {
+        await model.leave(try #require(session))
+    }
+
+    func requestRide(note: String = "") async throws {
+        try await #require(session).ask(.request, note: note)
+    }
+
+    func offerRide(note: String = "") async throws {
+        try await #require(session).ask(.offer, note: note)
     }
 
     func take(_ action: Ride.Action, on ride: Ride?) async throws {
@@ -165,7 +185,9 @@ final class Phone {
 
     /// What the notification service extension does, whether the app is running or not. On screen, the app hears about it too.
     func receiveAlert() async {
-        let vague = Announcement(title: "Tuber", body: "There’s news about a ride.", isUrgent: true)
+        let vague = Announcement(
+            title: "Tuber", body: "There’s news about a ride.", urgency: .high, party: PartyID(rawValue: ""), partyTitle: nil
+        )
         alerts.append((try? await alertService.latestAnnouncement(at: time.date)) ?? vague)
         if !isInBackground { model.wake() }
     }
@@ -175,6 +197,10 @@ final class Phone {
         guard let session, let ride = session.phase.ride else { return nil }
         return session.party.position(of: other.member, during: ride)
     }
+}
+
+final class SimulatedMemory: PhoneMemory {
+    var selectedParty: PartyID?
 }
 
 final class SimulatedLocation: LocationSource {

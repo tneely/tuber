@@ -3,9 +3,10 @@ import CloudKit
 /// iCloud as one person's phone sees it.
 public protocol PartyCloud: Sendable {
     func me() async throws(CloudError) -> MemberID
-    /// The party this person is in: one they joined, or failing that, one they started.
-    func currentZone() async throws(CloudError) -> (any PartyZone)?
-    func createZone() async throws(CloudError) -> any PartyZone
+    /// Every party this person is in, whether they joined or started it.
+    func zones() async throws(CloudError) -> [any PartyZone]
+    /// Starts a party. Doing so again with the same name finds the one that is already there.
+    func createZone(named name: String) async throws(CloudError) -> any PartyZone
     func join(_ invitation: URL) async throws(CloudError) -> any PartyZone
 }
 
@@ -26,6 +27,19 @@ public protocol PartyZone: Sendable {
     func subscribe() async throws(CloudError)
     /// Leaves the party, or ends it for everyone if this person started it.
     func leave() async throws(CloudError)
+}
+
+/// Tells parties apart, both in Tuber and in its alerts.
+public struct PartyID: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    init(_ zone: CKRecordZone.ID) {
+        rawValue = "\(zone.ownerName)/\(zone.zoneName)"
+    }
 }
 
 public enum CloudError: Error, Equatable {
@@ -68,7 +82,36 @@ extension CloudError: LocalizedError {
 extension PartyCloud {
     /// What to tell whoever owns this phone, now that something about a ride has changed.
     public func latestAnnouncement(at now: Date = Date()) async throws(CloudError) -> Announcement? {
-        guard let zone = try await currentZone() else { return nil }
-        return Party(try await zone.records()).news(for: try await me(), at: now)
+        let me = try await me()
+        let parties = try await parties { zone async throws(CloudError) in Party(try await zone.records()) }
+        return News(me: me, now: now, parties: parties).headline
+    }
+
+    /// Loads something about every party this person is in, all at once. Leaves out those that end in the meantime.
+    func parties<Value: Sendable>(
+        _ load: @escaping @Sendable (any PartyZone) async throws(CloudError) -> Value
+    ) async throws(CloudError) -> [PartyID: Value] {
+        let zones = try await zones()
+        let results = await withTaskGroup { group in
+            for zone in zones {
+                group.addTask {
+                    do throws(CloudError) {
+                        return (PartyID(zone.id), Result<Value, CloudError>.success(try await load(zone)))
+                    } catch {
+                        return (PartyID(zone.id), .failure(error))
+                    }
+                }
+            }
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        var parties: [PartyID: Value] = [:]
+        for (id, result) in results where result.failure != .partyGone { parties[id] = try result.get() }
+        return parties
+    }
+}
+
+extension Result {
+    fileprivate var failure: Failure? {
+        if case .failure(let error) = self { error } else { nil }
     }
 }

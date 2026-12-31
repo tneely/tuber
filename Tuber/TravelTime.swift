@@ -15,7 +15,7 @@ struct TravelTime: View {
         let trip = Trip(from: from, to: to)
         Group {
             if let trip {
-                Text("\(estimate.map(describe) ?? trip.distance) away")
+                Text("\(estimate?.inMinutes ?? trip.distance) away")
             } else {
                 Text("Finding \(model.location.latest == nil ? "you" : who)…")
             }
@@ -24,9 +24,12 @@ struct TravelTime: View {
             estimate = await trip?.drivingTime() ?? estimate
         }
     }
+}
 
-    private func describe(_ time: TimeInterval) -> String {
-        Duration.seconds(max(60, time)).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+extension TimeInterval {
+    /// Rounded, because nobody counts seconds, but never down to nothing.
+    var inMinutes: String {
+        Duration.seconds(Swift.max(60, self)).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
     }
 }
 

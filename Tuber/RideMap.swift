@@ -31,7 +31,7 @@ struct RideMap: View {
             }
         }
         .mapControlVisibility(.hidden)
-        .overlay(alignment: .topLeading) {
+        .overlay(alignment: .topTrailing) {
             if camera.positionedByUser {
                 Button("Show everyone", systemImage: "scope", action: showEveryone)
                     .labelStyle(.iconOnly)
@@ -48,9 +48,9 @@ struct RideMap: View {
 
     private var pins: [Pin] {
         let people: [(MemberID, String, Ride)] = switch session.phase {
-        case .free(let requests), .waiting(_, let requests): requests.map { ($0.rider, "figure.wave", $0) }
+        case .free(let asks), .waiting(_, let asks): asks.map { ($0.asker, $0.kind == .request ? "figure.wave" : "car.fill", $0) }
         case .riding(let ride, let driver): [(driver, "car.fill", ride)]
-        case .driving(let ride): [(ride.rider, "figure.wave", ride)]
+        case .driving(let ride, let rider): [(rider, "figure.wave", ride)]
         }
         return people.compactMap { member, symbol, ride in
             session.party.position(of: member, during: ride).map { Pin(id: member, symbol: symbol, position: $0) }

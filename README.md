@@ -1,7 +1,7 @@
 # Tuber 🥔
 
-Rides from your favorite people. Link your phones with a QR code, and anyone in the party can ask the others for a ride.
-Whoever accepts sees where to go, and the person waiting watches the car approach.
+Rides from your favorite people. Link your phones with a QR code, and anyone in the party can ask the others for a ride, or offer them
+one. Whoever drives sees where to go, and the person waiting watches the car approach and hears when it's there.
 
 ## Setting it up
 
@@ -21,7 +21,7 @@ Then:
    `iCloud.` followed by the `APP_ID` from `Config.xcconfig`.
 4. Press Run. Then connect the other iPhone and run Tuber there as well.
 5. Enter your names, then scan the code on one phone with the other.
-6. Request a ride and finish it, to try everything once.
+6. Give the party a name, then request a ride and finish it, to try everything once.
 
 If Tuber can't reach iCloud although the phone is online, give a new container a few minutes. After that, look for "iCloud" in
 Xcode's console, which shows what iCloud really said.
@@ -33,7 +33,8 @@ Xcode, so everyone in a party needs the same kind.
 
 1. Before the first build, do step 6 above with one from Xcode, which teaches the development database what Tuber stores. If you
    can only connect one iPhone, let it scan the code of a simulator that is signed in to another iCloud account. Then choose
-   *Deploy Schema Changes* in the [CloudKit Console](https://icloud.developer.apple.com).
+   *Deploy Schema Changes* in the [CloudKit Console](https://icloud.developer.apple.com). Do the same again before the first build
+   of a version that stores something new, or saving that fails.
 2. In Xcode, choose *Any iOS Device* at the top of the window and *Product > Archive*, then press *Distribute App* and choose
    *App Store Connect*.
 3. Invite people under *TestFlight* in [App Store Connect](https://appstoreconnect.apple.com). Apple reviews the first build before
@@ -43,27 +44,34 @@ Builds from TestFlight stop working after 90 days, and builds from Xcode within 
 
 ## Good to know
 
-- Whoever shows the first code starts the party, and is the only one who can add people to it.
+- Whoever starts a party is the only one who can add people to it. Anyone in it can change its name.
+- You can be in several parties, and switch between them by tapping the name of the party at the top of the map. Alerts arrive from all
+  of them, but you can only be in one ride at a time.
 - A code works for anyone with Tuber until the party ends, so only show it to people you'd like to ride with.
-- A request goes to everyone in the party. The first one to accept gets it.
-- Nobody can see where you are, except during a ride: from asking or accepting until one of you confirms the pickup. A ride that
-  everyone forgets about ends after three hours.
+- A request or an offer goes to everyone in the party. The first one to accept gets it. An offer stands for half an hour.
+- Nobody can see where you are, except during a ride: from asking, offering or accepting until one of you confirms the pickup. A ride
+  that everyone forgets about ends after three hours.
+- Tuber keeps a history of who picked up whom, when, and how long that took, but not where. Everyone in the party can see it.
+- Everyone in a party needs the same version of Tuber. Different ones may not see each other's requests.
 - During a ride, the others can follow you even while you use another app or your phone is locked, but not after you swipe Tuber
   away in the app switcher. Alerts arrive either way.
 
 ## How it works
 
 There is no server to run. Phones can't reach each other directly when they are miles apart or asleep, so iCloud passes everything on.
-The party lives in the storage of whoever started it, in a record zone that they share with the others. The QR code is a link to it.
-Each person has at most three records there, whose contents are encrypted:
+Each party lives in the storage of whoever started it, in a record zone that they share with the others. The QR code is a link to it.
+The contents of its records are encrypted:
 
-| Record     | Holds                        | Changes                                                                |
-| ---------- | ---------------------------- | ---------------------------------------------------------------------- |
-| `Member`   | Their name                   | When they join or fix a typo                                           |
-| `Ride`     | Their latest request         | Only if nobody else changed it first, so two drivers can't both accept |
-| `Position` | Where they are, for one ride | Every three seconds during a ride, and erased afterwards               |
+| Record     | One per | Holds                         | Changes                                                               |
+| ---------- | ------- | ----------------------------- | --------------------------------------------------------------------- |
+| `Party`    | Party   | Its name                      | When someone renames it                                               |
+| `Member`   | Person  | Their name                    | When they join or fix a typo                                          |
+| `Ride`     | Person  | Their latest request or offer | Only if nobody else changed it first, so two people can't both accept |
+| `Position` | Person  | Where they are, for one ride  | Every three seconds during a ride, and erased afterwards              |
+| `Trip`     | Pickup  | Who picked up whom, and when  | Never                                                                 |
 
-A phone reads the whole zone every three seconds during a ride or until it is linked, and every 15 seconds while Tuber is just open.
+A phone asks what's new in each party every three seconds during a ride or until it is linked, and every 15 seconds while Tuber is just
+open.
 When a `Ride` changes, iCloud alerts everyone else, and `NotificationService` fills in who and what.
 
 - `TuberKit` has the rules, the syncing and the CloudKit code.

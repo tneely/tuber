@@ -31,14 +31,39 @@ struct SharedPosition: Codable, Equatable {
     let position: Position
 }
 
+/// What the members decided to call their party.
+struct PartyName: Codable, Equatable {
+    let text: String
+}
+
 /// Everything the members of a party share, as of one moment.
 public struct Party: Equatable, Sendable {
+    /// `nil` until someone thinks of one.
+    public internal(set) var name: String?
     var members: [MemberID: Member] = [:]
     var rides: [MemberID: Ride] = [:]
     var positions: [MemberID: SharedPosition] = [:]
+    var trips: [Trip.ID: Trip] = [:]
 
     public func name(of member: MemberID) -> String {
         members[member]?.name ?? "Someone"
+    }
+
+    /// What someone wants to know from the others.
+    public func question(_ ride: Ride) -> String {
+        let asker = name(of: ride.asker)
+        return ride.kind == .request ? "\(asker) needs a ride" : "\(asker) is offering a ride"
+    }
+
+    /// Everyone but `me`, in alphabetical order.
+    func others(than me: MemberID) -> [Member] {
+        members.values.filter { $0.id != me }.sorted { $0.name < $1.name }
+    }
+
+    /// What to call the party on the phone of `me`. Without a name, it goes by who else is in it.
+    func title(for me: MemberID) -> String {
+        let others = others(than: me).map(\.name)
+        return name ?? (others.isEmpty ? "New party" : others.formatted(.list(type: .and)))
     }
 
     public func position(of member: MemberID, during ride: Ride) -> Position? {
@@ -48,35 +73,44 @@ public struct Party: Equatable, Sendable {
 
     func phase(for me: MemberID, at now: Date) -> Phase {
         let active = rides.values.filter { $0.isActive(at: now) }.sorted { $0.requestedAt < $1.requestedAt }
-        if let ride = active.first(where: { $0.status == .accepted(driver: me) }) {
-            return .driving(ride)
-        }
-        let requests = active.filter { $0.isOpen(to: me) }
-        guard let ride = active.first(where: { $0.rider == me }) else { return .free(requests: requests) }
-        guard case .accepted(let driver) = ride.status else { return .waiting(ride, requests: requests) }
-        return .riding(ride, driver: driver)
+        let underway = active.compactMap { ride in ride.match.map { (ride: ride, match: $0) } }
+        if let (ride, match) = underway.first(where: { $0.match.driver == me }) { return .driving(ride, rider: match.rider) }
+        if let (ride, match) = underway.first(where: { $0.match.rider == me }) { return .riding(ride, driver: match.driver) }
+        let asks = active.filter { $0.isOpen(to: me) }
+        guard let own = active.first(where: { $0.asker == me }) else { return .free(asks: asks) }
+        return .waiting(own, asks: asks)
     }
 }
 
-/// What one member is in the middle of. `requests` are the ones they could accept, oldest first.
+/// What one member is in the middle of. `asks` are the requests and offers they have yet to answer, oldest first.
 public enum Phase: Equatable, Sendable {
-    case free(requests: [Ride])
-    case waiting(Ride, requests: [Ride])
+    case free(asks: [Ride])
+    case waiting(Ride, asks: [Ride])
     case riding(Ride, driver: MemberID)
-    case driving(Ride)
+    case driving(Ride, rider: MemberID)
 
     /// The ride this member is part of.
     public var ride: Ride? {
         switch self {
         case .free: nil
-        case .waiting(let ride, _), .riding(let ride, _), .driving(let ride): ride
+        case .waiting(let ride, _), .riding(let ride, _), .driving(let ride, _): ride
         }
     }
 
-    public var requests: [Ride] {
+    public var asks: [Ride] {
         switch self {
-        case .free(let requests), .waiting(_, let requests): requests
+        case .free(let asks), .waiting(_, let asks): asks
         case .riding, .driving: []
+        }
+    }
+
+    /// How firmly this member is spoken for, or `nil` if nobody is counting on them. The lowest comes first: whoever drives has to keep at
+    /// it, and otherwise the older ride counts.
+    var commitment: (rank: Int, since: Date)? {
+        switch self {
+        case .free, .waiting: nil
+        case .driving(let ride, _): (0, ride.requestedAt)
+        case .riding(let ride, _): (1, ride.requestedAt)
         }
     }
 }

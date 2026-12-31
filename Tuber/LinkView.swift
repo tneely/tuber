@@ -6,24 +6,33 @@ import TuberKit
 struct LinkView: View {
     @Environment(AppModel.self) private var model
     let session: PartySession
+    /// Someone who is in other parties too came here to fill this one, not to join yet another.
+    let isOnlyParty: Bool
+    let showParties: () -> Void
     @State private var isScanning = false
 
     var body: some View {
         Page {
             Text("Link your phones").font(.largeTitle.bold())
             InvitationCode(session: session).padding(.vertical)
-            Text("Have them scan this code,\nor scan the one on their phone.").foregroundStyle(.secondary)
+            Text(isOnlyParty ? "Have them scan this code,\nor scan the one on their phone." : "Have them scan this code.")
+                .foregroundStyle(.secondary)
         } actions: {
             if let trouble = session.trouble { Label(trouble.localizedDescription, systemImage: "icloud.slash").font(.subheadline) }
-            Button {
-                isScanning = true
-            } label: {
-                Label("Scan their code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+            if isOnlyParty {
+                Button {
+                    isScanning = true
+                } label: {
+                    Label("Scan their code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.extraLarge)
+                .fontWeight(.semibold)
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.extraLarge)
-            .fontWeight(.semibold)
+        }
+        .overlay(alignment: .topLeading) {
+            PartyButton(title: session.title, action: showParties).padding()
         }
         .sheet(isPresented: $isScanning) {
             ScannerView { url in

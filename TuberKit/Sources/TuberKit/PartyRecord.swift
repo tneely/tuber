@@ -1,46 +1,59 @@
 import CloudKit
 
-/// Something a member publishes to their party. Each member has at most one of each type.
+/// Something the members of a party share.
 protocol PartyRecord: Codable {
     static var recordType: CKRecord.RecordType { get }
-    var publisher: MemberID { get }
+    /// Tells it apart from the party's other records of the same type.
+    var key: String { get }
 }
 
 extension Member: PartyRecord {
     static let recordType = "Member"
-    var publisher: MemberID { id }
+    var key: String { id.rawValue }
 }
 
+/// Everyone has at most one, so nobody can ask for a ride and offer one at the same time.
 extension Ride: PartyRecord {
     static let recordType = "Ride"
-    var publisher: MemberID { rider }
+    var key: String { asker.rawValue }
 }
 
 extension SharedPosition: PartyRecord {
     static let recordType = "Position"
-    var publisher: MemberID { member }
+    var key: String { member.rawValue }
+}
+
+extension Trip: PartyRecord {
+    static let recordType = "Trip"
+    var key: String { id.uuidString }
+}
+
+extension PartyName: PartyRecord {
+    static let recordType = "Party"
+    static let key = "name"
+    var key: String { Self.key }
 }
 
 extension PartyRecord {
-    static func recordName(for publisher: MemberID) -> String {
-        "\(recordType)-\(publisher.rawValue)"
+    static func recordName(for key: String) -> String {
+        "\(recordType)-\(key)"
     }
 
-    static func emptyRecord(for publisher: MemberID, in zone: CKRecordZone.ID) -> CKRecord {
-        let id = CKRecord.ID(recordName: recordName(for: publisher), zoneID: zone)
-        return CKRecord(recordType: recordType, recordID: id)
+    static func emptyRecord(for key: String, in zone: CKRecordZone.ID) -> CKRecord {
+        CKRecord(recordType: recordType, recordID: CKRecord.ID(recordName: recordName(for: key), zoneID: zone))
     }
 
     /// Builds on the record it replaces, if there is one, because that is how iCloud notices when someone else has changed it.
     func record(in zone: CKRecordZone.ID, replacing records: [CKRecord] = []) -> CKRecord {
-        let name = Self.recordName(for: publisher)
-        let record = records.first { $0.recordID.recordName == name } ?? Self.emptyRecord(for: publisher, in: zone)
+        let name = Self.recordName(for: key)
+        // A copy, because the original still says what iCloud knows if this never gets there.
+        let record = records.first { $0.recordID.recordName == name }?.copy() as? CKRecord ?? Self.emptyRecord(for: key, in: zone)
         record.store(self)
         return record
     }
 }
 
-/// One encrypted field holds everything, so the CloudKit schema never has to change.
+/// One encrypted field holds everything, so a type's CloudKit schema never has to change.
 private let payload = "payload"
 
 extension CKRecord {
@@ -58,12 +71,13 @@ extension CKRecord {
 
 extension Party {
     init(_ records: [CKRecord]) {
-        members = Self.published(in: records)
-        rides = Self.published(in: records)
-        positions = Self.published(in: records)
-    }
-
-    private static func published<Value: PartyRecord>(in records: [CKRecord]) -> [MemberID: Value] {
-        records.compactMap { $0.value(as: Value.self) }.reduce(into: [:]) { $0[$1.publisher] = $1 }
+        func shared<Value: PartyRecord, Key>(by key: (Value) -> Key) -> [Key: Value] {
+            records.compactMap { $0.value(as: Value.self) }.reduce(into: [:]) { $0[key($1)] = $1 }
+        }
+        name = shared(by: \PartyName.key)[PartyName.key]?.text
+        members = shared(by: \.id)
+        rides = shared(by: \.asker)
+        positions = shared(by: \.member)
+        trips = shared(by: \.id)
     }
 }

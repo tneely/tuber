@@ -14,8 +14,15 @@ final class NotificationService: UNNotificationServiceExtension {
             if let announcement = try? await CloudKitCloud().latestAnnouncement() {
                 content.title = announcement.title
                 content.body = announcement.body
-                content.interruptionLevel = announcement.isUrgent ? .timeSensitive : .passive
-                if !announcement.isUrgent { content.sound = nil }
+                content.subtitle = announcement.partyTitle ?? ""
+                content.userInfo[Announcement.partyKey] = announcement.party.rawValue
+                switch announcement.urgency {
+                case .low:
+                    content.interruptionLevel = .passive
+                    content.sound = nil
+                case .medium: content.interruptionLevel = .active
+                case .high: content.interruptionLevel = .timeSensitive
+                }
             }
             deliver(content)
         }

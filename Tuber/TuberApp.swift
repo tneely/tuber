@@ -50,6 +50,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         TuberApp.model.wake()
         return [.banner, .sound]
     }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let party = response.notification.request.content.userInfo[Announcement.partyKey] as? String else { return }
+        TuberApp.model.show(PartyID(rawValue: party))
+    }
 }
 
 /// Receives invitations whose code was scanned with the Camera app instead of Tuber.

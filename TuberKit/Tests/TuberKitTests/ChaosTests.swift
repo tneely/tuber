@@ -1,3 +1,4 @@
+import CloudKit
 import Testing
 @testable import TuberKit
 
@@ -14,21 +15,40 @@ struct ChaosTests {
             guard !phone.isInBackground else { return }
             try? await phone.tapSomething(using: &dice)
         }
-        checkHistory(world.icloud.rideHistory)
         try checkAgreement(phones)
     }
 
+    /// Everyone is in two parties, asks and answers in both, and could end up with a ride in each.
     @Test(arguments: 0..<40)
-    func everyoneEndsUpInThePartyTheySee(seed: UInt64) async throws {
+    func nobodyEndsUpInTwoRidesAtOnce(seed: UInt64) async throws {
+        var dice = Dice(state: seed)
+        let phones = try await world.party(of: "Taylor", "Alex", "Sam")
+        await phones[2].model.startParty(named: "Band")
+        for phone in phones.dropLast() { await phone.scan(try await phones[2].code()) }
+        await letLoose(phones, times: 100, using: &dice) { phone, dice in
+            guard !phone.isInBackground else { return }
+            if Bool.random(using: &dice), let party = phone.parties?.all.randomElement(using: &dice) { phone.model.show(party.id) }
+            try? await phone.tapSomething(using: &dice)
+        }
+        try checkAgreement(phones)
+        for phone in phones {
+            #expect(phone.titles.count == 2)
+            #expect(phone.parties?.all.count { $0.phase.commitment != nil } ?? 0 <= 1)
+        }
+    }
+
+    @Test(arguments: 0..<40)
+    func everyoneEndsUpInThePartiesTheySee(seed: UInt64) async throws {
         var dice = Dice(state: seed)
         var phones: [Phone] = []
         for name in ["Taylor", "Alex", "Sam"] { phones.append(await world.phone(of: name)) }
         let everyone = phones
         await letLoose(phones, times: 60, using: &dice) { phone, dice in
             let host = everyone.randomElement(using: &dice)!
-            switch Int.random(in: 0..<6, using: &dice) {
-            case 0: await phone.model.leave()
-            case 1, 2: await phone.enterNameIfAsked()
+            switch Int.random(in: 0..<8, using: &dice) {
+            case 0, 1: if let party = phone.parties?.all.randomElement(using: &dice) { await phone.model.leave(party) }
+            case 2: await phone.model.startParty(named: "Party of \(phone.name)")
+            case 3, 4: await phone.enterNameIfAsked()
             default: if let code = try? await host.session?.invitation() { await phone.scan(code) }
             }
         }
@@ -60,47 +80,69 @@ struct ChaosTests {
     private func checkHistory(_ history: [Ride]) {
         var latest: [MemberID: Ride] = [:]
         for ride in history {
-            if let previous = latest[ride.rider], previous != ride {
-                let isNewRide = ride.id != previous.id && ride.status == .requested(declinedBy: [])
+            if let previous = latest[ride.asker], previous != ride {
+                let isNewRide = ride.id != previous.id && ride.status == .open(declinedBy: [])
                 #expect(isNewRide ? !previous.isActive(at: ride.requestedAt) : previous.canBecome(ride))
             }
-            latest[ride.rider] = ride
+            latest[ride.asker] = ride
         }
     }
 
     private func checkAgreement(_ phones: [Phone]) throws {
+        for (zone, history) in world.icloud.rideHistories {
+            checkHistory(history)
+            guard world.icloud.zones[zone] != nil else { continue }
+            let pickups = Set(history.compactMap(Trip.init).map(\.id))
+            #expect(Set(world.icloud.party(in: zone).trips.keys) == pickups, "Every pickup goes down in history once.")
+        }
+        for phone in phones {
+            let parties = try #require(phone.parties)
+            #expect(Set(parties.all.map(\.id)) == Set(world.icloud.zones(of: phone.member).map(PartyID.init)))
+            #expect(phone.location.runsInBackground == parties.all.contains { $0.isFollowing })
+        }
+        for zone in world.icloud.zones.keys {
+            try checkAgreement(phones, in: zone)
+        }
+    }
+
+    private func checkAgreement(_ phones: [Phone], in zone: CKRecordZone.ID) throws {
+        let truth = world.icloud.party(in: zone)
         var driving: [Ride.ID: MemberID] = [:]
         var riding: [Ride.ID: MemberID] = [:]
         for phone in phones {
-            let session = try #require(phone.session)
-            let truth = world.icloud.party(in: try #require(world.icloud.zone(of: phone.member)))
-            #expect(session.party.rides == truth.rides)
-            #expect(session.party.members == truth.members)
+            guard let session = phone.parties?.all.first(where: { $0.id == PartyID(zone) }) else { continue }
+            #expect(session.party == truth)
             #expect(truth.members[phone.member]?.name == phone.name)
-
-            let isFollowed = switch session.phase {
-            case .free: false
-            case .waiting(let ride, _): session.others.contains { ride.isOpen(to: $0.id) }
-            case .riding, .driving: true
-            }
-            #expect(phone.location.runsInBackground == isFollowed)
-            #expect((truth.positions[phone.member] != nil) == (isFollowed && phone.location.latest != nil))
+            #expect((truth.positions[phone.member] != nil) == (session.isFollowing && phone.location.latest != nil))
             if case .riding(let ride, let driver) = session.phase { riding[ride.id] = driver }
-            if case .driving(let ride) = session.phase { driving[ride.id] = phone.member }
+            if case .driving(let ride, _) = session.phase { driving[ride.id] = phone.member }
+            #expect(!session.phase.asks.contains { truth.isBusy($0.asker) })
         }
         #expect(driving == riding)
-        for phone in phones {
-            #expect(!phone.requests.contains { driving.values.contains($0.rider) })
-            for other in phones where phone.others?.contains(other.name) == true {
-                #expect(other.others?.contains(phone.name) == true, "\(phone.name) sees \(other.name)")
-            }
+        #expect(truth.members.keys.allSatisfy { member in phones.contains { $0.member == member && $0.parties != nil } })
+    }
+}
+
+extension Party {
+    fileprivate func isBusy(_ member: MemberID) -> Bool {
+        rides.values.contains { $0.match?.includes(member) == true && $0.asker != member }
+    }
+}
+
+extension PartySession {
+    /// Whether anyone in this party needs to know where this phone is.
+    fileprivate var isFollowing: Bool {
+        switch phase {
+        case .free: false
+        case .waiting(let ride, _): others.contains { ride.isOpen(to: $0.id) }
+        case .riding, .driving: true
         }
     }
 }
 
 extension Ride {
     fileprivate func canBecome(_ next: Ride) -> Bool {
-        let members = [rider] + ["_taylor", "_alex", "_sam", "_robin"].map(MemberID.init)
+        let members = ["_taylor", "_alex", "_sam", "_robin"].map(MemberID.init)
         return Action.allCases.contains { action in
             members.contains { (try? applying(action, by: $0, at: next.changedAt)) == next }
         }
@@ -125,13 +167,16 @@ extension Phone {
 
     /// Losing a race or the connection is fine. Everyone still has to agree afterwards.
     fileprivate func tapSomething(using dice: inout Dice) async throws {
-        let request = requests.first
+        let ask = asks.first
         switch phase {
-        case .free where request == nil: try await requestRide()
-        case .waiting(let ride, _) where request == nil || Bool.random(using: &dice): try await take(.cancel, on: ride)
-        case .free, .waiting: try await take([.accept, .accept, .decline].randomElement(using: &dice)!, on: request)
-        case .riding(let ride, _): try await take([.cancel, .pickUp].randomElement(using: &dice)!, on: ride)
-        case .driving(let ride): try await take([.pickUp, .pickUp, .decline].randomElement(using: &dice)!, on: ride)
+        case .free where ask == nil && Bool.random(using: &dice): try await offerRide()
+        case .free where ask == nil: try await requestRide()
+        case .waiting(let ride, _) where ask == nil || Bool.random(using: &dice): try await session?.backOut(of: ride)
+        case .free, .waiting: try await take([.accept, .accept, .decline].randomElement(using: &dice)!, on: ask)
+        case .riding(let ride, _) where Bool.random(using: &dice): try await session?.backOut(of: ride)
+        case .riding(let ride, _): try await take(.pickUp, on: ride)
+        case .driving(let ride, _) where Int.random(in: 0..<4, using: &dice) == 0: try await session?.backOut(of: ride)
+        case .driving(let ride, _): try await take([.arrive, .pickUp].randomElement(using: &dice)!, on: ride)
         case nil: comeToForeground()
         }
     }

@@ -20,8 +20,8 @@ struct InterruptionTests {
         let phones = try await world.party(of: "Taylor", "Alex")
         try await phones[1].requestRide()
         await world.settle()
-        let ride = phones[0].requests.first
-        if action == .pickUp { try await phones[0].take(.accept, on: ride) }
+        let ride = phones[0].asks.first
+        if [.arrive, .pickUp].contains(action) { try await phones[0].take(.accept, on: ride) }
         await world.settle()
 
         let phone = action == .cancel ? phones[1] : phones[0]
@@ -56,7 +56,7 @@ struct InterruptionTests {
 
         taylor.network.releaseReply()
         await world.settle()
-        #expect(taylor.requests.count == 1)
+        #expect(taylor.asks.count == 1)
     }
 
     @Test func aDeadSpotOnTheWayHeals() async throws {
@@ -84,7 +84,7 @@ struct InterruptionTests {
         await world.settle()
 
         taylor.network.failOnce(.heldReply)
-        async let accept: Void = taylor.take(.accept, on: taylor.requests.first)
+        async let accept: Void = taylor.take(.accept, on: taylor.asks.first)
         await taylor.network.waitUntilHoldingReply()
         #expect(taylor.session?.isChangingRide == true)
         if syncsInTheMeantime { taylor.model.wake() }
@@ -108,7 +108,7 @@ struct InterruptionTests {
         await world.settle()
 
         taylor.network.loseConnection(after: nil, .lostReply)
-        await #expect(throws: CloudError.self) { try await taylor.take(.accept, on: taylor.requests.first) }
+        await #expect(throws: CloudError.self) { try await taylor.take(.accept, on: taylor.asks.first) }
         taylor.isInBackground = true
         await world.advance(by: .seconds(60))
 
@@ -136,9 +136,9 @@ struct InterruptionTests {
 
         // Taylor's phone loses the connection as soon as iCloud knows who drives.
         taylor.network.loseConnection(after: nil, nil)
-        try await taylor.take(.accept, on: taylor.requests.first)
+        try await taylor.take(.accept, on: taylor.asks.first)
         await world.settle()
-        #expect(sam.requests.isEmpty)
+        #expect(sam.asks.isEmpty)
     }
 
     @Test func erasingAPositionIsNotLeftUndone() async throws {

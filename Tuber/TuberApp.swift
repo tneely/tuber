@@ -48,7 +48,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         TuberApp.model.wake()
-        return [.banner, .sound]
+        // On screen, being passive doesn't keep an alert quiet.
+        return notification.request.content.interruptionLevel == .passive ? .list : [.banner, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {

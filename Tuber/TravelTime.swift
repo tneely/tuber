@@ -12,16 +12,16 @@ struct TravelTime: View {
     @State private var estimate: TimeInterval?
 
     var body: some View {
-        let trip = Trip(from: from, to: to)
+        let route = Route(from: from, to: to)
         Group {
-            if let trip {
-                Text("\(estimate?.inMinutes ?? trip.distance) away")
+            if let route {
+                Text("\(estimate?.inMinutes ?? route.distance) away")
             } else {
                 Text("Finding \(model.location.latest == nil ? "you" : who)…")
             }
         }
-        .task(id: trip?.checkpoint) {
-            estimate = await trip?.drivingTime() ?? estimate
+        .task(id: route?.checkpoint) {
+            estimate = await route?.drivingTime() ?? estimate
         }
     }
 }
@@ -33,7 +33,7 @@ extension TimeInterval {
     }
 }
 
-private struct Trip {
+private struct Route {
     let from: Position
     let to: Position
 

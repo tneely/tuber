@@ -5,11 +5,10 @@ struct AppearanceView: View {
     @State private var hasFailed = false
 
     var body: some View {
-        List {
+        TuberList {
             Section {
                 ForEach(TuberTheme.allCases) { theme in
                     themeButton(theme)
-                        .listRowBackground(TuberStyle.panel)
                 }
             } header: {
                 Text("Theme")
@@ -19,9 +18,7 @@ struct AppearanceView: View {
                 }
             }
         }
-        .tuberList()
         .navigationTitle("Appearance")
-        .navigationBarTitleDisplayMode(.inline)
         .alert("Couldn’t change the app icon", isPresented: $hasFailed) {
             Button("OK", role: .cancel) {}
         } message: {

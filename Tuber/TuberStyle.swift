@@ -36,9 +36,66 @@ extension View {
             .background(TuberStyle.field, in: .rect(cornerRadius: 14))
     }
 
-    func tuberList() -> some View {
-        listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(TuberStyle.canvas.ignoresSafeArea())
+    /// Actions that stay in reach while everything else scrolls behind them.
+    func actionBar(@ViewBuilder _ actions: () -> some View) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 12, content: actions)
+                .frame(maxWidth: TuberStyle.contentWidth)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+                .background(TuberStyle.canvas)
+        }
+    }
+
+    /// Says what went wrong, until someone has read about it.
+    func problemAlert(_ problem: Binding<(any Error)?>) -> some View {
+        let isPresented = Binding { problem.wrappedValue != nil } set: { if !$0 { problem.wrappedValue = nil } }
+        let title = problem.wrappedValue?.localizedDescription ?? ""
+        return alert(title, isPresented: isPresented, presenting: problem.wrappedValue) { _ in
+        } message: { problem in
+            Text((problem as? any LocalizedError)?.recoverySuggestion ?? "")
+        }
+    }
+
+    /// Stops taking in more than Tuber would keep.
+    func limit(_ text: Binding<String>, to length: Int) -> some View {
+        onChange(of: text.wrappedValue) { if $1.count > length { text.wrappedValue = String($1.prefix(length)) } }
+    }
+}
+
+struct TuberList<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        List {
+            Group { content }.listRowBackground(TuberStyle.panel)
+        }
+        .listStyle(.insetGrouped)
+        .labeledContentStyle(RoomyLabeledContentStyle())
+        .scrollContentBackground(.hidden)
+        .background(TuberStyle.canvas.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Moves the content below the label once the text is too large for both to share a line.
+private struct RoomyLabeledContentStyle: LabeledContentStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading) {
+                configuration.label
+                configuration.content.foregroundStyle(TuberStyle.muted)
+            }
+        } else {
+            LabeledContent {
+                configuration.content.multilineTextAlignment(.trailing)
+            } label: {
+                configuration.label
+            }
+            .labeledContentStyle(.automatic)
+        }
     }
 }

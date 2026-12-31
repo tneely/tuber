@@ -80,6 +80,22 @@ struct CloudKitTests {
         #expect(CloudError(CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: batch])) == expected)
     }
 
+    @Test(arguments: [
+        (CKError.Code.unknownItem, true),
+        (.participantMayNeedVerification, true),
+        (.serverRejectedRequest, true),
+        (.tooManyParticipants, true),
+        (.networkFailure, false),
+        (.serverResponseLost, false),
+        (.notAuthenticated, false),
+        (.zoneNotFound, false),
+    ])
+    func someErrorsCallForAnotherInvitation(code: CKError.Code, expected: Bool) {
+        #expect(CKError(code).isAboutInvitation == expected)
+        let batch = [URL(string: "https://www.icloud.com/share/a")!: CKError(code)]
+        #expect(CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: batch]).isAboutInvitation == expected)
+    }
+
     @Test func throttlingSaysHowLongToWait() {
         let error = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: 42.0])
         #expect(CloudError(error) == .unavailable(retryAfter: 42))

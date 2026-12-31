@@ -1,5 +1,13 @@
 import Foundation
 
+extension String {
+    /// What someone typed, without the space around it and cut to `length`, or `nil` if they typed nothing.
+    public func trimmed(to length: Int = .max) -> String? {
+        let text = trimmingCharacters(in: .whitespacesAndNewlines).prefix(length)
+        return text.isEmpty ? nil : String(text)
+    }
+}
+
 /// A person's iCloud user record name, which stays the same across reinstalls and new phones.
 public struct MemberID: Hashable, Codable, Sendable {
     let rawValue: String
@@ -43,11 +51,10 @@ public struct Party: Equatable, Sendable {
     var members: [MemberID: Member] = [:]
     var rides: [MemberID: Ride] = [:]
     var positions: [MemberID: SharedPosition] = [:]
-    var trips: [Trip.ID: Trip] = [:]
+    public internal(set) var trips: [Trip.ID: Trip] = [:]
     var payments: [Trip.ID: Payment] = [:]
     var favors: [Favor.ID: Favor] = [:]
-    /// `nil` until someone thinks of a better name.
-    var customCurrency: Currency?
+    public internal(set) var currency = Currency.standard
 
     public func name(of member: MemberID) -> String {
         members[member]?.name ?? "Someone"

@@ -16,6 +16,7 @@ struct WalletRulesTests {
         let schmeckles = try #require(Currency(plural: " schmeckles\n"))
         #expect([1, 2].map(schmeckles.describe) == ["1 schmeckle", "2 schmeckles"])
         #expect(Currency(plural: "kisses", singular: "kiss")?.describe(1) == "1 kiss")
+        #expect(["potatoes", "shoes", "wishes"].map { Currency(plural: $0)?.singular } == ["potato", "shoe", "wish"])
         #expect(Currency(plural: "s")?.singular == "s")
         #expect(Currency(plural: "🥔")?.title == "🥔")
         #expect(Currency(plural: " \n", singular: "tuble") == nil)
@@ -99,7 +100,7 @@ struct WalletRulesTests {
             "Alex paid you 10 tubles. You have 11 tubles now. ?",
             "Alex paid Taylor 10 tubles. \(nothing)",
         ])
-        party.customCurrency = Currency(plural: "schmeckles")
+        party.currency = try #require(Currency(plural: "schmeckles"))
         #expect(news(in: party)[1] == "Alex paid you 10 schmeckles. You have 11 schmeckles now. ?")
     }
 
@@ -176,16 +177,43 @@ struct WalletTests {
         #expect(taylor.session?.balance == 5)
     }
 
-    /// Taylor has two phones, or a slow one.
+    /// Taylor had the form open for a while.
+    @Test func nobodyAsksAFavorOfSomeoneWhoHasLeft() async throws {
+        let (taylor, alex) = try await world.finishedRide()
+        try await alex.pay(20)
+        await world.settle()
+        try await alex.leave()
+        await #expect(throws: Favor.HelperGone.self) { try await taylor.cashIn(5, for: "Back rub", from: alex) }
+        await world.settle()
+        #expect(taylor.session?.balance == 20)
+    }
+
+    /// Taylor has two phones.
     @Test func nobodySpendsTheSameMoneyTwiceAtOnce() async throws {
         let (taylor, alex) = try await world.finishedRide()
         try await alex.pay(20)
+        let otherPhone = await world.phone(of: "Taylor")
         async let backRub: Void = taylor.cashIn(15, for: "Back rub", from: alex)
-        async let dinner: Void = taylor.cashIn(15, for: "Dinner", from: alex)
+        async let dinner: Void = otherPhone.cashIn(15, for: "Dinner", from: alex)
         let successes = [(try? await backRub) != nil, (try? await dinner) != nil]
         await world.settle()
         #expect(successes.count { $0 } == 1)
-        #expect(taylor.session?.balance == 5)
+        #expect([taylor, otherPhone].allSatisfy { $0.session?.balance == 5 })
+    }
+
+    @Test func comingBackFindsTheMoneyStillThere() async throws {
+        let (taylor, alex) = try await world.finishedRide()
+        try await taylor.requestRide()
+        await world.settle()
+        try await alex.take(.accept, on: alex.asks.first)
+        try await alex.take(.pickUp, on: alex.phase?.ride)
+        await world.settle()
+        try await taylor.pay(20)
+        try await alex.leave()
+        await alex.scan(try await taylor.code())
+        await world.advance(by: .seconds(15))
+        #expect(alex.session?.balance == 20)
+        #expect(alex.session?.party == taylor.session?.party)
     }
 
     /// Alex doesn't know that the first attempt worked, and picks another amount.
@@ -229,7 +257,7 @@ struct WalletTests {
         #expect(taylor.session?.party == alex.session?.party)
     }
 
-    /// Someone who waves the question away can still pay later, but isn't asked about old rides.
+    /// Nobody is asked about old rides, but they can still pay for one.
     @Test func theQuestionGoesAwayByItself() async throws {
         let (_, alex) = try await world.finishedRide()
         await world.advance(by: .seconds(3 * 60 * 60))
@@ -241,7 +269,7 @@ struct WalletTests {
     @Test func eachPartyHasItsOwnMoney() async throws {
         let (taylor, alex) = try await world.finishedRide()
         try await alex.pay(20)
-        try await alex.session?.rename(currency: Currency(plural: "schmeckles"))
+        try await alex.session?.rename(currency: #require(Currency(plural: "schmeckles")))
         await world.advance(by: .seconds(15))
         #expect(taylor.session?.party.currency.describe(taylor.session?.balance ?? 0) == "20 schmeckles")
 
@@ -249,7 +277,7 @@ struct WalletTests {
         #expect(taylor.session?.party.currency == .standard)
         #expect(taylor.session?.balance == 0)
 
-        try await alex.session?.rename(currency: nil)
+        try await alex.session?.rename(currency: .standard)
         try taylor.show("Alex")
         await world.advance(by: .seconds(15))
         #expect(taylor.session?.party.currency == .standard)
@@ -259,7 +287,7 @@ struct WalletTests {
     /// The two share a record type, but not a record.
     @Test func renamingThePartyKeepsTheCurrency() async throws {
         let (taylor, alex) = try await world.finishedRide()
-        try await alex.session?.rename(currency: Currency(plural: "schmeckles"))
+        try await alex.session?.rename(currency: #require(Currency(plural: "schmeckles")))
         try await taylor.session?.rename(to: "Us")
         try await taylor.session?.rename(to: "")
         await world.advance(by: .seconds(15))

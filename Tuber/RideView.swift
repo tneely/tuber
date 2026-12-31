@@ -8,22 +8,15 @@ struct RideView: View {
     let parties: Parties
     let showParties: () -> Void
     @State private var alerts = AlertPermission()
-    @State private var controlsHeight: CGFloat?
 
     var body: some View {
         GeometryReader { available in
-            RideMap(session: session)
-                .overlay(alignment: .topLeading) {
-                    // Reserves the other side for the map's recenter button.
-                    PartyButton(title: session.title, action: showParties)
-                        .buttonStyle(.glass)
-                        .tint(.primary)
-                        .padding()
-                        .padding(.trailing, 56)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ridePanel(maxHeight: available.size.height * 0.72)
-                }
+            RideMap(session: session) {
+                PartyButton(title: session.title, action: showParties).buttonStyle(.glass).tint(.primary)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ridePanel(maxHeight: available.size.height * 0.72)
+            }
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -34,19 +27,18 @@ struct RideView: View {
     }
 
     private func ridePanel(maxHeight: CGFloat) -> some View {
-        ScrollView {
-            controls
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-        .frame(height: min(controlsHeight ?? maxHeight, maxHeight))
-        .frame(maxWidth: TuberStyle.contentWidth)
-        .background(TuberStyle.panel)
-        .clipShape(.rect(cornerRadius: 24))
-        .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        ScrollView { controls }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            // Only as tall as the controls, until that gets too tall.
+            .frame(maxHeight: maxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: TuberStyle.contentWidth)
+            .background(TuberStyle.panel)
+            .clipShape(.rect(cornerRadius: 24))
+            .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
     }
 
     private var controls: some View {

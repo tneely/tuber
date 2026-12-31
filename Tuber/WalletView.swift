@@ -10,7 +10,8 @@ struct WalletView: View {
     private var currency: Currency { party.currency }
 
     var body: some View {
-        List {
+        let entries = party.entries
+        TuberList {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading) {
@@ -20,67 +21,41 @@ struct WalletView: View {
                         Text("\(session.balance == 1 ? currency.singular : currency.plural) to spend").foregroundStyle(TuberStyle.muted)
                     }
                     .accessibilityElement(children: .combine)
-                    Button {
-                        isCashingIn = true
-                    } label: {
-                        Text("Cash in").frame(maxWidth: .infinity)
-                    }
-                    .modifier(ActionAppearance.primary)
-                    .disabled(session.balance < 1 || session.others.isEmpty)
+                    Button("Cash in") { isCashingIn = true }
+                        .modifier(ActionAppearance.primary)
+                        .disabled(session.balance < 1 || session.others.isEmpty)
                 }
                 .padding(.vertical, 8)
-                .listRowBackground(TuberStyle.panel)
             } footer: {
                 if session.balance < 1 { Text("Give someone a ride, and they can pay you in \(currency.plural).") }
             }
             if !session.openFavors.isEmpty {
                 Section("Waiting for an answer") {
                     ForEach(session.openFavors) { favor in
-                        Group {
-                            if session.isAsked(for: favor) {
-                                FavorCard(session: session, favor: favor)
-                            } else {
-                                OwnFavorRow(session: session, favor: favor)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .listRowBackground(TuberStyle.panel)
+                        FavorCard(session: session, favor: favor).padding(.vertical, 4)
                     }
                 }
             }
             Section("People") {
                 ForEach(party.balances) {
-                    LabeledContent($0.member.name, value: $0.amount.formatted()).listRowBackground(TuberStyle.panel)
+                    LabeledContent($0.member.name, value: $0.amount.formatted())
                 }
             }
-            if !party.entries.isEmpty {
+            if !entries.isEmpty {
                 Section("History") {
-                    ForEach(party.entries) { EntryRow(session: session, entry: $0).listRowBackground(TuberStyle.panel) }
+                    ForEach(entries) { entry in
+                        // A stack is always one row. Without it, the list would have to build all of them just to count.
+                        VStack { EntryRow(session: session, entry: entry) }
+                    }
                 }
             }
             Section {
-                NavigationLink("Rename \(currency.plural)") { CurrencyForm(session: session) }.listRowBackground(TuberStyle.panel)
+                NavigationLink("Rename \(currency.plural)") { CurrencyForm(session: session) }
             }
         }
-        .tuberList()
         .monospacedDigit()
         .navigationTitle(currency.title)
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $isCashingIn) { FavorForm(session: session) }
-    }
-}
-
-private struct OwnFavorRow: View {
-    let session: PartySession
-    let favor: Favor
-
-    var body: some View {
-        LabeledContent {
-            ActionButton(title: "Never mind", appearance: .quiet) { try await session.take(.withdraw, on: favor) }.fixedSize()
-        } label: {
-            Text("“\(favor.text)”")
-            Text("\(session.party.name(of: favor.helper)), for \(session.party.currency.describe(favor.price))")
-        }
     }
 }
 
@@ -116,6 +91,7 @@ private struct FavorForm: View {
     @State private var text = ""
     @State private var helper: MemberID?
     @State private var amount: String
+    @State private var problem: (any Error)?
 
     init(session: PartySession) {
         self.session = session
@@ -128,38 +104,34 @@ private struct FavorForm: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            TuberList {
                 Section {
-                    TextField("A back rub, a home-cooked dinner…", text: $text, axis: .vertical).listRowBackground(TuberStyle.panel)
+                    TextField("A back rub, a home-cooked dinner…", text: $text, axis: .vertical).limit($text, to: Favor.longestText)
                     if session.others.count > 1 {
                         Picker("From", selection: $helper) {
                             ForEach(session.others) { Text($0.name).tag(Optional($0.id)) }
                         }
-                        .listRowBackground(TuberStyle.panel)
                     }
                     LabeledContent(currency.title) {
-                        TextField(currency.title, text: $amount).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                        TextField(currency.title, text: $amount).keyboardType(.numberPad)
                     }
-                    .listRowBackground(TuberStyle.panel)
                 } footer: {
                     Text(price > session.balance
                         ? "You only have \(currency.describe(session.balance))."
                         : "You have \(currency.describe(session.balance)). If the answer is no, you keep them.")
                 }
             }
-            .tuberList()
-            .safeAreaInset(edge: .bottom) {
+            .actionBar {
                 if let helper {
-                    ActionButton(title: "Ask \(session.party.name(of: helper))") {
+                    ActionButton(title: "Ask \(session.party.name(of: helper))", problem: $problem) {
                         try await session.cashIn(price, for: text, from: helper)
                         dismiss()
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || price < 1 || price > session.balance)
-                    .padding()
+                    .disabled(text.trimmed() == nil || price < 1 || price > session.balance)
                 }
             }
+            .problemAlert($problem)
             .navigationTitle("Cash in")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
@@ -174,6 +146,7 @@ private struct CurrencyForm: View {
     @State private var plural: String
     /// Empty while Tuber's own guess will do.
     @State private var singular: String
+    @State private var problem: (any Error)?
 
     init(session: PartySession) {
         self.session = session
@@ -186,32 +159,30 @@ private struct CurrencyForm: View {
     private var currency: Currency { Currency(plural: plural, singular: singular) ?? .standard }
 
     var body: some View {
-        List {
+        TuberList {
             Section {
-                LabeledContent("Name") { field($plural, prompt: Currency.standard.plural) }.listRowBackground(TuberStyle.panel)
-                LabeledContent("Just one") { field($singular, prompt: currency.singular) }.listRowBackground(TuberStyle.panel)
+                LabeledContent("Name") { field($plural, prompt: Currency.standard.plural) }
+                LabeledContent("Just one") { field($singular, prompt: currency.singular) }
             } footer: {
                 Text("\(currency.describe(1)), \(currency.describe(2)). It changes for everyone in this party.")
             }
         }
-        .tuberList()
-        .safeAreaInset(edge: .bottom) {
-            ActionButton(title: "Save") {
-                try await session.rename(currency: currency == .standard ? nil : currency)
+        .actionBar {
+            ActionButton(title: "Save", problem: $problem) {
+                try await session.rename(currency: currency)
                 dismiss()
             }
             .disabled(currency == session.party.currency)
-            .padding()
         }
+        .problemAlert($problem)
         .navigationTitle("Rename \(session.party.currency.plural)")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func field(_ text: Binding<String>, prompt: String) -> some View {
         TextField(prompt, text: text)
             .textInputAutocapitalization(.never)
             .submitLabel(.done)
-            .multilineTextAlignment(.trailing)
+            .limit(text, to: Currency.longestName)
     }
 }
 

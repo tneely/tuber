@@ -35,6 +35,7 @@ struct RideCard: View {
     @ViewBuilder private var start: some View {
         TextField("Add a note", text: $note, prompt: Text("Add a note (optional)").foregroundStyle(TuberStyle.muted))
             .submitLabel(.done)
+            .limit($note, to: Ride.longestNote)
             .tuberField()
         ButtonRow {
             startButton("Offer a ride", .offer, appearance: .secondary)

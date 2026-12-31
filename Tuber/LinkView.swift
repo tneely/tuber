@@ -27,12 +27,8 @@ struct LinkView: View {
                     .foregroundStyle(TuberStyle.muted)
             }
             if isOnlyParty {
-                Button {
-                    isScanning = true
-                } label: {
-                    Label("Scan their code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
-                }
-                .modifier(ActionAppearance.primary)
+                Button("Scan their code", systemImage: "qrcode.viewfinder") { isScanning = true }
+                    .modifier(ActionAppearance.primary)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

@@ -3,7 +3,7 @@ import Observation
 
 /// What this phone remembers between launches.
 @MainActor
-public protocol PhoneMemory: AnyObject {
+protocol PhoneMemory: AnyObject {
     /// The party its owner looked at last.
     var selectedParty: PartyID? { get set }
 }
@@ -11,7 +11,7 @@ public protocol PhoneMemory: AnyObject {
 extension UserDefaults: @MainActor PhoneMemory {
     private static let selectedParty = "selectedParty"
 
-    public var selectedParty: PartyID? {
+    var selectedParty: PartyID? {
         get { string(forKey: Self.selectedParty).map(PartyID.init) }
         set { set(newValue?.rawValue, forKey: Self.selectedParty) }
     }
@@ -24,7 +24,8 @@ public final class Parties {
     public private(set) var all: [PartySession]
     private var selection: PartyID?
 
-    init(_ sessions: [PartySession], selection: PartyID?) {
+    init?(_ sessions: [PartySession], selection: PartyID?) {
+        guard !sessions.isEmpty else { return nil }
         all = sessions
         self.selection = selection
         for session in sessions {

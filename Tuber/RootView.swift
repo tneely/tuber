@@ -14,11 +14,8 @@ struct RootView: View {
             case .party(let parties): PartyScreen(parties: parties)
             }
         }
-        // SwiftUI closes a sheet to make room for this. If the sheet had one as well, both would close.
-        .alert(model.problem?.localizedDescription ?? "", isPresented: $model.hasProblem, presenting: model.problem) { _ in
-        } message: { problem in
-            Text((problem as? any LocalizedError)?.recoverySuggestion ?? "")
-        }
+        // SwiftUI closes a sheet to make room for this. If the sheet showed the same problem as well, both would close.
+        .problemAlert($model.problem)
         .environment(appearance)
         .tint(appearance.theme.accent)
     }
@@ -31,13 +28,6 @@ extension AppModel.Screen {
         case .linking: "Joining the party…"
         case .unavailable, .welcome, .party: nil
         }
-    }
-}
-
-extension AppModel {
-    fileprivate var hasProblem: Bool {
-        get { problem != nil }
-        set { if !newValue { problem = nil } }
     }
 }
 
@@ -130,8 +120,6 @@ private struct NameForm: View {
     @Environment(AppModel.self) private var model
     @State private var name = ""
 
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your first name").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
@@ -139,8 +127,8 @@ private struct NameForm: View {
                 .textContentType(.givenName)
                 .submitLabel(.done)
                 .tuberField()
-            ActionButton(title: "Continue", symbol: "arrow.right") { await model.enter(as: trimmedName) }
-                .disabled(trimmedName.isEmpty)
+            ActionButton(title: "Continue", symbol: "arrow.right") { await model.enter(as: name) }
+                .disabled(name.trimmed() == nil)
                 .padding(.top, 4)
         }
     }

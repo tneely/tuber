@@ -110,7 +110,7 @@ struct News {
         switch ride.status {
         case .open(let declinedBy) where me == ride.asker && !declinedBy.isEmpty:
             let names = declinedBy.map(party.name(of:)).sorted().formatted(.list(type: .and))
-            let isAnyoneLeft = party.members.keys.contains { ride.isOpen(to: $0) }
+            let isAnyoneLeft = ride.isActive(at: now) && party.members.keys.contains { ride.isOpen(to: $0) }
             let ending = isRequest ? "You’ll have to find another way this time." : "Nobody needs a ride this time."
             let body = isAnyoneLeft ? "Open Tuber to see who’s left." : ending
             return (isRequest ? "\(names) can’t make it" : "No thanks from \(names)", body, .high)

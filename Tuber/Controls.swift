@@ -8,18 +8,26 @@ struct ActionButton: View {
     let title: LocalizedStringKey
     var symbol: String?
     var appearance = ActionAppearance.primary
+    /// Where a form keeps what went wrong, to show it by itself. The alert for everything else would close the form.
+    var problem: Binding<(any Error)?>?
     let action: () async throws -> Void
     @State private var isBusy = false
 
     var body: some View {
+        @Bindable var model = model
+        let problem = problem ?? $model.problem
         Button {
             isBusy = true
             // SwiftUI misses a problem that turns up while a sheet slides in, and then wouldn't show the next one either.
-            model.problem = nil
+            problem.wrappedValue = nil
             Task {
-                await model.attempt(action)
+                do {
+                    try await action()
+                } catch {
+                    problem.wrappedValue = error
+                }
                 isBusy = false
-                await announceProblem()
+                await announce(problem.wrappedValue)
             }
         } label: {
             Group {
@@ -33,16 +41,14 @@ struct ActionButton: View {
             .overlay {
                 if isBusy { ProgressView().tint(TuberStyle.muted) }
             }
-            .frame(maxWidth: .infinity, minHeight: appearance == .quiet ? 44 : nil)
-            .contentShape(.rect)
         }
         .disabled(isBusy)
         .modifier(appearance)
     }
 
     /// Whoever has put the phone away by now believes that it worked.
-    private func announceProblem() async {
-        guard let problem = model.problem, UIApplication.shared.applicationState == .background else { return }
+    private func announce(_ problem: (any Error)?) async {
+        guard let problem, UIApplication.shared.applicationState == .background else { return }
         let content = UNMutableNotificationContent()
         content.title = problem.localizedDescription
         content.body = "That may not have gone through. Open Tuber to check."
@@ -56,14 +62,14 @@ enum ActionAppearance: ViewModifier {
     case primary, secondary, quiet
 
     func body(content: Content) -> some View {
-        let button = content.buttonBorderShape(.capsule).controlSize(.extraLarge).fontWeight(.semibold)
+        let button = content.buttonBorderShape(.capsule).controlSize(.extraLarge).buttonSizing(.flexible).fontWeight(.semibold)
         switch self {
         case .primary:
             button.modifier(PrimaryButton())
         case .secondary:
             button.modifier(SecondaryButton())
         case .quiet:
-            button.buttonStyle(.plain).foregroundStyle(TuberStyle.muted)
+            button.buttonStyle(QuietButton())
         }
     }
 }
@@ -90,19 +96,56 @@ struct SecondaryButton: ViewModifier {
     }
 }
 
-/// Side by side, unless the text is too large for that.
+private struct QuietButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(TuberStyle.muted)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(.rect)
+            .opacity(isEnabled && !configuration.isPressed ? 1 : 0.5)
+    }
+}
+
+/// Side by side, unless one of the titles would have to wrap.
 struct ButtonRow<Buttons: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
+        ViewThatFits(in: .horizontal) {
+            FairShares { buttons }
             VStack(spacing: 8) { buttons }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { buttons }
-                VStack(spacing: 8) { buttons }
-            }
+        }
+    }
+}
+
+/// Splits a row evenly, except that whoever needs more than an equal share gets it. A stack would let them wrap instead.
+private struct FairShares: Layout {
+    private let spacing: CGFloat = 8
+
+    private func widths(of subviews: Subviews, in total: CGFloat?) -> [CGFloat] {
+        var widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard let total else { return widths }
+        var rest = total - spacing * CGFloat(subviews.count - 1)
+        for (served, index) in widths.indices.sorted(by: { widths[$0] > widths[$1] }).enumerated() {
+            widths[index] = max(widths[index], rest / CGFloat(subviews.count - served))
+            rest -= widths[index]
+        }
+        return widths
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(of: subviews, in: proposal.width)
+        let heights = zip(subviews, widths).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }
+        return CGSize(width: widths.reduce(spacing * CGFloat(subviews.count - 1), +), height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(of: subviews, in: bounds.width)) {
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
         }
     }
 }
@@ -122,14 +165,7 @@ struct Page<Content: View, Actions: View>: View {
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 12) { actions }
-                .frame(maxWidth: TuberStyle.contentWidth)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity)
-                .background(TuberStyle.canvas)
-        }
+        .actionBar { actions }
         .background(TuberStyle.canvas.ignoresSafeArea())
     }
 }

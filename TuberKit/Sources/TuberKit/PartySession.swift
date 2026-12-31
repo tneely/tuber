@@ -34,6 +34,8 @@ public final class PartySession: Identifiable {
 
     public var isOwner: Bool { zone.isOwner }
     public var isChangingRide: Bool { rideChangesUnderway > 0 }
+    /// Whether anyone at all is in the middle of a ride.
+    public var hasRideUnderway: Bool { party.rides.values.contains { $0.match != nil && $0.isActive(at: time.now()) } }
 
     public func invitation() async throws -> URL {
         try await zone.invitation()
@@ -64,23 +66,18 @@ public final class PartySession: Identifiable {
 
     /// An empty name makes the party go by its members again.
     public func rename(to name: String) async throws(CloudError) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty {
-            try await zone.delete(recordsNamed: [PartyName.recordName(for: PartyName.key)])
-        } else {
+        let name = name.trimmed()
+        if let name {
             try await zone.save([PartyName(text: name).record(in: zone.id)], policy: .allKeys)
+        } else {
+            try await zone.delete(recordsNamed: [PartyName.recordName(for: PartyName.key)])
         }
-        party.name = name.isEmpty ? nil : name
+        party.name = name
     }
 
-    /// The money of the party, or `nil` to go back to the usual one.
-    public func rename(currency: Currency?) async throws(CloudError) {
-        if let currency {
-            try await zone.save([currency.record(in: zone.id)], policy: .allKeys)
-        } else {
-            try await zone.delete(recordsNamed: [Currency.recordName(for: Currency.key)])
-        }
-        party.customCurrency = currency
+    public func rename(currency: Currency) async throws(CloudError) {
+        try await zone.save([currency.record(in: zone.id)], policy: .allKeys)
+        party.currency = currency
     }
 
     public var balance: Int { party.balance(of: me) }
@@ -88,7 +85,8 @@ public final class PartySession: Identifiable {
 
     /// The ride this member has just taken, if they have yet to say what it was worth.
     public var unpaidTrip: Trip? {
-        guard let trip = party.history.first(where: { $0.rider == me }), canPay(for: trip) else { return nil }
+        let last = party.trips.values.filter { $0.rider == me }.max { $0.pickedUpAt < $1.pickedUpAt }
+        guard let trip = last, canPay(for: trip) else { return nil }
         return time.now() < trip.pickedUpAt + 3 * 60 * 60 ? trip : nil
     }
 
@@ -98,42 +96,35 @@ public final class PartySession: Identifiable {
 
     public func pay(_ amount: Int, for trip: Trip) async throws {
         defer { wake() }
-        var payment = Payment(amount, for: trip, at: time.now())
-        try await commit { current in
+        let payment = Payment(amount, for: trip, at: time.now())
+        party.payments[trip.id] = try await commit { current in
             // An attempt whose reply got lost may have been for another amount.
-            guard let earlier = current.payments[trip.id] else { return [payment] }
-            payment = earlier
-            return []
+            if let earlier = current.payments[trip.id] { (earlier, []) } else { (payment, [payment]) }
         }
-        party.payments[trip.id] = payment
     }
 
     public func cashIn(_ price: Int, for text: String, from helper: MemberID) async throws {
         defer { wake() }
-        var favor = Favor(text, by: me, from: helper, for: price, at: time.now())
-        try await commit { current in
+        let new = Favor(text, by: me, from: helper, for: price, at: time.now())
+        let favor = try await commit { current in
             // Asking again after a lost reply finds the favor already there.
-            if let earlier = current.openFavors(of: me).first(where: { $0.asksTheSame(as: favor) }) {
-                favor = earlier
-                return []
-            }
-            guard favor.price <= current.balance(of: me) else { throw Favor.TooExpensive(currency: current.currency) }
+            if let earlier = current.openFavors(of: me).first(where: { $0.asksTheSame(as: new) }) { return (earlier, []) }
+            guard current.members[helper] != nil else { throw Favor.HelperGone() }
+            guard new.price <= current.balance(of: me) else { throw Favor.TooExpensive(currency: current.currency) }
             guard let member = current.members[me] else { throw CloudError.partyGone }
             // Two new favors can't conflict, but two changes to the same member do. So nobody can spend the same money twice at once.
-            return [favor, member]
+            return (new, [new, member])
         }
         party.favors[favor.id] = favor
     }
 
     public func take(_ action: Favor.Action, on favor: Favor) async throws {
         defer { wake() }
-        var changed = favor
-        try await commit { current in
+        party.favors[favor.id] = try await commit { current in
             guard let latest = current.favors[favor.id] else { throw Favor.MovedOn() }
-            changed = try latest.applying(action, by: me, at: time.now())
-            return changed == latest ? [] : [changed]
+            let changed = try latest.applying(action, by: me, at: time.now())
+            return (changed, changed == latest ? [] : [changed])
         }
-        party.favors[favor.id] = changed
     }
 
     /// Whether this member is the one to answer.
@@ -158,6 +149,7 @@ public final class PartySession: Identifiable {
                 // A sync that was cut short says nothing about the connection.
                 guard !Task.isCancelled else { return }
                 trouble = error
+                if error == .partyGone { updatePhase() }
                 if error == .partyGone || error == .signedOut { return }
             }
             if !isDue { await rest(for: interval) }
@@ -166,7 +158,7 @@ public final class PartySession: Identifiable {
 
     func refresh() async throws(CloudError) {
         let before = party
-        let latest = Party(try await zone.records())
+        let latest = try await zone.contents().party
         // A change made here while that was loading is newer than what loaded.
         if party == before { party = latest }
     }
@@ -254,34 +246,35 @@ public final class PartySession: Identifiable {
     /// Changes rides, and keeps following this phone while that takes.
     private func updateRides(_ transition: ([MemberID: Ride]) throws -> [Ride]) async throws {
         // Can't wait for the answer, because iOS only lets this start while Tuber is on screen.
-        location.setNeeded(true, by: id)
         rideChangesUnderway += 1
+        updatePhase()
         var isSent = false
         defer {
             rideChangesUnderway -= 1
             // Nothing has changed, and without a connection no sync will come along to stop following this phone.
             if !isSent { updatePhase() }
         }
-        var latest: [Ride] = []
-        try await commit { current in
-            latest = try transition(current.rides)
+        let rides = try await commit { current in
+            let latest = try transition(current.rides)
             let changes = latest.filter { $0 != current.rides[$0.asker] }
             if !changes.isEmpty { isSent = true }
             // In the same step, so that a ride that ends well goes down in history exactly once.
-            return changes + changes.compactMap(Trip.init)
+            return (latest, changes + changes.compactMap(Trip.init))
         }
-        party.rides.merge(latest.map { ($0.asker, $0) }) { $1 }
+        party.rides.merge(rides.map { ($0.asker, $0) }) { $1 }
     }
 
-    /// Changes what the party shares, all or none of it, and only if nobody else has changed it since this phone last looked.
-    private func commit(_ transition: (Party) throws -> [any PartyRecord]) async throws {
+    /// Changes what the party shares, all or none of it, and only if nobody else has changed it since this phone last looked. Returns the
+    /// outcome that `transition` works out along with the changes it takes, which are none if an earlier attempt got through.
+    private func commit<Outcome>(_ transition: (Party) throws -> (Outcome, [any PartyRecord])) async throws -> Outcome {
         // Losing means someone else's change landed, so real contention is over within a few attempts.
         for _ in 0..<5 {
-            let records = try await zone.records()
-            let changes = try transition(Party(records))
-            guard !changes.isEmpty else { return }
+            let (records, party) = try await zone.contents()
+            let (outcome, changes) = try transition(party)
+            guard !changes.isEmpty else { return outcome }
             do throws(CloudError) {
-                return try await zone.save(changes.map { $0.record(in: zone.id, replacing: records) }, policy: .ifServerRecordUnchanged)
+                try await zone.save(changes.map { $0.record(in: zone.id, replacing: records) }, policy: .ifServerRecordUnchanged)
+                return outcome
             } catch .conflict {
                 continue
             }
@@ -292,8 +285,9 @@ public final class PartySession: Identifiable {
     /// Works out what this member is in the middle of by now, and whether that takes following this phone.
     private func updatePhase() {
         phase = party.phase(for: me, at: time.now())
-        // A position that is still out there has yet to be erased.
-        location.setNeeded(sharedRide != nil || party.positions[me] != nil || rideChangesUnderway > 0, by: id)
+        // A position that is still out there has yet to be erased, unless it is gone along with the party.
+        let isNeeded = sharedRide != nil || party.positions[me] != nil || rideChangesUnderway > 0
+        location.setNeeded(isNeeded && trouble != .partyGone, by: id)
     }
 
     private func rest(for duration: Duration) async {

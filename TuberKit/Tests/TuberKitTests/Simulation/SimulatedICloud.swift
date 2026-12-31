@@ -220,8 +220,8 @@ struct SimulatedAccount: PartyCloud {
         try await network.send { icloud.zones(of: member) }.map(zone)
     }
 
-    func createZone(named name: String) async throws(CloudError) -> any PartyZone {
-        zone(try await network.send { icloud.createZone(ownedBy: member, named: name) })
+    func createZone(_ id: UUID) async throws(CloudError) -> any PartyZone {
+        zone(try await network.send { icloud.createZone(ownedBy: member, named: id.uuidString) })
     }
 
     func join(_ invitation: URL) async throws(CloudError) -> any PartyZone {
@@ -241,8 +241,11 @@ struct SimulatedZone: PartyZone {
 
     var isOwner: Bool { id.ownerName == member.rawValue }
 
-    func records() async throws(CloudError) -> [CKRecord] {
-        try await network.send { try icloud.records(in: id, for: member) }
+    func contents() async throws(CloudError) -> (records: [CKRecord], party: Party) {
+        try await network.send {
+            let records = try icloud.records(in: id, for: member)
+            return (records, Party(records))
+        }
     }
 
     func save(_ records: [CKRecord], policy: CKModifyRecordsOperation.RecordSavePolicy) async throws(CloudError) {

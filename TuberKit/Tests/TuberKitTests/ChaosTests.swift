@@ -57,17 +57,20 @@ struct ChaosTests {
         var phones: [Phone] = []
         for name in ["Taylor", "Alex", "Sam"] { phones.append(await world.phone(of: name)) }
         let everyone = phones
-        await letLoose(phones, times: 60, using: &dice) { phone, dice in
+        await letLoose(phones, times: 150, using: &dice) { phone, dice in
             let host = everyone.randomElement(using: &dice)!
-            switch Int.random(in: 0..<8, using: &dice) {
-            case 0, 1: if let party = phone.parties?.all.randomElement(using: &dice) { await phone.model.leave(party) }
+            switch Int.random(in: 0..<20, using: &dice) {
+            case 0, 1:
+                // Tuber doesn't let anyone leave in the middle of a ride.
+                if let party = phone.parties?.all.randomElement(using: &dice), party.phase.ride == nil { await phone.model.leave(party) }
             case 2: await phone.model.startParty(named: "Party of \(phone.name)")
             case 3, 4: await phone.enterNameIfAsked()
+            case 5...15: if !phone.isInBackground { try? await phone.tapSomething(using: &dice) }
             default: if let code = try? await host.session?.invitation() { await phone.scan(code) }
             }
         }
         for phone in phones { await phone.enterNameIfAsked() }
-        await world.advance(by: .seconds(15))
+        await world.advance(by: .seconds(60))
         try checkAgreement(phones)
     }
 

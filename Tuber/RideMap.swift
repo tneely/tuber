@@ -2,8 +2,8 @@ import MapKit
 import SwiftUI
 import TuberKit
 
-/// Where the people in a ride are.
-struct RideMap: View {
+/// Where the people in a ride are. Keeps them clear of `header`, which floats at the top.
+struct RideMap<Header: View>: View {
     private struct Pin: Identifiable {
         let id: MemberID
         let isDriver: Bool
@@ -14,6 +14,7 @@ struct RideMap: View {
     @Environment(AppAppearance.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let session: PartySession
+    @ViewBuilder let header: Header
     /// Not the user's location: MapKit would keep following it, and take the card's next change of height for someone moving the map.
     @State private var camera = MapCameraPosition.automatic
 
@@ -27,9 +28,8 @@ struct RideMap: View {
                         if pin.isDriver {
                             TuberCar().frame(width: 27).foregroundStyle(TuberStyle.onPrimary)
                         } else {
-                            Image(systemName: "figure.wave")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(primary)
+                            // The circle doesn't grow with the text size, so neither can this.
+                            Image(systemName: "figure.wave").font(.system(size: 17, weight: .semibold)).foregroundStyle(primary)
                         }
                     }
                     .frame(width: 44, height: 44)
@@ -41,17 +41,22 @@ struct RideMap: View {
         }
         .mapStyle(.standard(emphasis: .muted))
         .mapControlVisibility(.hidden)
-        .overlay(alignment: .topTrailing) {
-            if camera.positionedByUser {
-                Button("Show everyone", systemImage: "scope", action: showEveryone)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .padding()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 8) {
+                header
+                Spacer(minLength: 0)
+                if camera.positionedByUser {
+                    Button("Show everyone", systemImage: "scope", action: showEveryone)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                }
             }
+            .padding()
         }
         .onChange(of: pins.map(\.id), initial: true) { showEveryone() }
-        .onChange(of: positions) {
+        // Not the positions themselves, which are as good as new every few seconds even if nobody moves.
+        .onChange(of: positions.map { [$0.latitude, $0.longitude] }) {
             if !camera.positionedByUser { showEveryone() }
         }
     }
@@ -72,11 +77,12 @@ struct RideMap: View {
     }
 
     private func showEveryone() {
-        guard !pins.isEmpty else { return camera = .userLocation(fallback: .automatic) }
+        guard let anyone = positions.first else { return camera = .automatic }
         let points = positions.map { MKMapRect(origin: MKMapPoint($0.coordinate), size: MKMapSize()) }
         let bounds = points.reduce(MKMapRect.null) { $0.union($1) }
-        let block = 200 * MKMapPointsPerMeterAtLatitude(positions[0].latitude)
-        let margin = max(bounds.width, bounds.height) / 4 + block
+        let block = 200 * MKMapPointsPerMeterAtLatitude(anyone.latitude)
+        // Someone on their own gets to see the neighborhood.
+        let margin = pins.isEmpty ? 6 * block : max(bounds.width, bounds.height) / 2 + block
         withAnimation(reduceMotion ? nil : .default) { camera = .rect(bounds.insetBy(dx: -margin, dy: -margin)) }
     }
 }

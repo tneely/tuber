@@ -101,6 +101,6 @@ extension Party {
         trips = shared(by: \.id)
         payments = shared(by: \.trip)
         favors = shared(by: \.id)
-        customCurrency = shared(by: \Currency.key)[Currency.key]
+        currency = shared(by: \Currency.key)[Currency.key] ?? .standard
     }
 }

@@ -49,9 +49,10 @@ struct PayCard: View {
                 }
             }
             ButtonRow {
-                if let skip { quietButton("Not now", action: skip) }
-                quietButton("Other amount") { isChoosing = true }
+                if let skip { Button("Not now", action: skip) }
+                Button("Other amount") { isChoosing = true }
             }
+            .modifier(ActionAppearance.quiet)
         }
         .alert("Pay \(driver)", isPresented: $isChoosing) {
             TextField(currency.title, text: $otherAmount).keyboardType(.numberPad)
@@ -65,29 +66,31 @@ struct PayCard: View {
             Text("Up to \(currency.describe(Payment.range.upperBound)). It doesn’t cost you anything.")
         }
     }
-
-    private func quietButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-        }
-        .modifier(ActionAppearance.quiet)
-    }
 }
 
-/// Someone wants to spend what they have earned.
+/// Someone wants to spend what they have earned, and is waiting for an answer.
 struct FavorCard: View {
     let session: PartySession
     let favor: Favor
 
     var body: some View {
-        let asker = session.party.name(of: favor.asker)
+        let price = session.party.currency.describe(favor.price)
         VStack(alignment: .leading, spacing: 16) {
-            Headline(title: "\(asker) is cashing in \(session.party.currency.describe(favor.price))", note: favor.text) {}
-            ButtonRow {
-                ActionButton(title: "Not this time", appearance: .secondary) { try await session.take(.decline, on: favor) }
-                ActionButton(title: "Deal") { try await session.take(.promise, on: favor) }
+            if session.isAsked(for: favor) {
+                Headline(title: "\(session.party.name(of: favor.asker)) is cashing in \(price)", note: favor.text) {}
+                ButtonRow {
+                    button("Not this time", .decline, appearance: .secondary)
+                    button("Deal", .promise)
+                }
+            } else {
+                Headline(title: "Asking \(session.party.name(of: favor.helper))…", note: favor.text) { Text("For \(price)") }
+                button("Never mind", .withdraw, appearance: .secondary)
             }
         }
+    }
+
+    private func button(_ title: LocalizedStringKey, _ action: Favor.Action, appearance: ActionAppearance = .primary) -> some View {
+        ActionButton(title: title, appearance: appearance) { try await session.take(action, on: favor) }
     }
 }
 

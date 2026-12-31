@@ -12,6 +12,7 @@ struct PartyView: View {
     @State private var partyName: String
     @State private var name = ""
     @State private var isLeaving = false
+    @State private var hasLeft = false
 
     init(parties: Parties) {
         self.parties = parties
@@ -24,27 +25,23 @@ struct PartyView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            TuberList {
                 Section {
                     HStack {
                         TextField("Name this party", text: $partyName).font(TuberStyle.title).submitLabel(.done)
                         Image(systemName: "pencil").foregroundStyle(.tint).accessibilityHidden(true)
                     }
-                    .listRowBackground(TuberStyle.panel)
                 }
                 Section {
                     LabeledContent {
                         TextField("Your first name", text: $name)
                             .textContentType(.givenName)
                             .submitLabel(.done)
-                            .multilineTextAlignment(.trailing)
                     } label: {
                         Label("You", systemImage: "person.crop.circle.fill")
                     }
-                    .listRowBackground(TuberStyle.panel)
                     ForEach(session.others) {
                         Label($0.name, systemImage: "person.crop.circle")
-                            .listRowBackground(TuberStyle.panel)
                     }
                     if session.isOwner {
                         NavigationLink {
@@ -56,7 +53,6 @@ struct PartyView: View {
                         } label: {
                             Label("Add someone", systemImage: "qrcode")
                         }
-                        .listRowBackground(TuberStyle.panel)
                     }
                 } header: {
                     Text("People")
@@ -69,13 +65,11 @@ struct PartyView: View {
                     } label: {
                         Label(session.party.currency.title, systemImage: session.party.currency.symbol).badge(session.balance)
                     }
-                    .listRowBackground(TuberStyle.panel)
                     NavigationLink {
                         HistoryView(session: session)
                     } label: {
-                        Label("Rides", systemImage: "car").badge(session.party.history.count)
+                        Label("Rides", systemImage: "car").badge(session.party.trips.count)
                     }
-                    .listRowBackground(TuberStyle.panel)
                 }
                 OtherParties(parties: parties, session: session)
                 Section {
@@ -88,18 +82,23 @@ struct PartyView: View {
                             Label("Appearance", systemImage: "paintpalette")
                         }
                     }
-                    .listRowBackground(TuberStyle.panel)
                 }
                 Section {
-                    Button(leaveTitle, role: .destructive) { isLeaving = true }.disabled(isBusy)
-                        .listRowBackground(TuberStyle.panel)
+                    Button(leaveTitle, role: .destructive) { isLeaving = true }
+                        .disabled(isBusy)
+                        .confirmationDialog(leaveTitle, isPresented: $isLeaving) {
+                            Button(leaveTitle, role: .destructive) {
+                                hasLeft = true
+                                Task { await model.leave(session) }
+                            }
+                        } message: {
+                            Text(leaveConsequence)
+                        }
                 } footer: {
                     if isBusy { Text("Finish your ride first.") }
                 }
             }
-            .tuberList()
             .navigationTitle("Party")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -108,28 +107,29 @@ struct PartyView: View {
         .onAppear { name = model.name ?? "" }
         // iCloud may only now have saved the name from last time.
         .onChange(of: model.name) { old, new in if name == old { name = new ?? "" } }
+        // Someone else may name the party while this is open. Only a name that was typed here may replace theirs.
+        .onChange(of: session.party.name) { old, new in if partyName == old ?? "" { partyName = new ?? "" } }
         .onDisappear(perform: rename)
-        .confirmationDialog(leaveTitle, isPresented: $isLeaving) {
-            Button(leaveTitle, role: .destructive) {
-                Task { await model.leave(session) }
-            }
-        } message: {
-            Text(session.isOwner ? "You started this party, so it ends for everyone." : "You can scan the code again to come back.")
-        }
     }
 
     private func rename() {
-        let newName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newPartyName = partyName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (newName, newPartyName) = (name.trimmed(), partyName.trimmed())
         Task {
             await model.attempt {
-                if !newName.isEmpty, newName != model.name { try await model.rename(to: newName) }
-                if newPartyName != session.party.name ?? "" { try await session.rename(to: newPartyName) }
+                if let newName, newName != model.name { try await model.rename(to: newName) }
+                if !hasLeft, newPartyName != session.party.name { try await session.rename(to: newPartyName ?? "") }
             }
         }
     }
 
     private var leaveTitle: LocalizedStringKey { session.isOwner ? "End party" : "Leave party" }
+
+    private var leaveConsequence: LocalizedStringKey {
+        guard session.isOwner else { return "You can scan the code again to come back." }
+        return session.hasRideUnderway
+            ? "Someone is in the middle of a ride, which ends along with the party."
+            : "You started this party, so it ends for everyone."
+    }
 }
 
 /// Turns to another party, or gets into a new one.
@@ -152,30 +152,28 @@ private struct OtherParties: View {
                     } label: {
                         row(for: party)
                     }
-                    .listRowBackground(TuberStyle.panel)
                 }
             }
+            // Each presents its own, because whatever a section presents comes up once for every row.
             Button("Start a party", systemImage: "plus") { isNaming = true }
-                .listRowBackground(TuberStyle.panel)
+                .alert("Start a party", isPresented: $isNaming) {
+                    TextField("Name", text: $newName)
+                    Button("Cancel", role: .cancel) {}
+                    Button("Start") {
+                        dismiss()
+                        Task { await model.startParty(named: newName) }
+                    }
+                    .disabled(newName.trimmed() == nil)
+                }
             Button("Join a party", systemImage: "qrcode.viewfinder") { isScanning = true }
-                .listRowBackground(TuberStyle.panel)
+                .sheet(isPresented: $isScanning) {
+                    ScannerView { url in
+                        dismiss()
+                        Task { await model.open(url) }
+                    }
+                }
         }
         .disabled(parties.pinned != nil)
-        .alert("Start a party", isPresented: $isNaming) {
-            TextField("Name", text: $newName)
-            Button("Cancel", role: .cancel) {}
-            Button("Start") {
-                dismiss()
-                Task { await model.startParty(named: newName) }
-            }
-            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .sheet(isPresented: $isScanning) {
-            ScannerView { url in
-                dismiss()
-                Task { await model.open(url) }
-            }
-        }
     }
 
     private func row(for party: PartySession) -> some View {

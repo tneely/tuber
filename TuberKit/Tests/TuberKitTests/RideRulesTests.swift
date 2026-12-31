@@ -211,6 +211,13 @@ struct RideRulesTests {
         ])
     }
 
+    /// Alex backs out once the offer has run out, so Taylor has nobody left to wait for.
+    @Test func backingOutLate() throws {
+        let late = noon + Ride.Kind.offer.lifetime
+        let offer = try ride(.offer, after: [(.accept, rider)]).applying(.decline, by: rider, at: late)
+        #expect(news(for: driver, in: party(offer), at: late)?.body == "Nobody needs a ride this time.")
+    }
+
     @Test func aNoteMakesItToTheLockScreen() {
         let ride = Ride(.request, by: rider, note: "Back door", at: noon)
         #expect(news(for: driver, in: party(ride))?.body == "“Back door”")

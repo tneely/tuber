@@ -93,6 +93,7 @@ private final class Scanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
     func start() {
         guard let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera) else { return }
         let output = AVCaptureMetadataOutput()
+        guard session.canAddInput(input), session.canAddOutput(output) else { return }
         session.addInput(input)
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)

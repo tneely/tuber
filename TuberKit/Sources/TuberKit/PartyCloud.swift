@@ -5,8 +5,8 @@ public protocol PartyCloud: Sendable {
     func me() async throws(CloudError) -> MemberID
     /// Every party this person is in, whether they joined or started it.
     func zones() async throws(CloudError) -> [any PartyZone]
-    /// Starts a party. Doing so again with the same name finds the one that is already there.
-    func createZone(named name: String) async throws(CloudError) -> any PartyZone
+    /// Starts a party. Doing so again with the same ID finds the one that is already there.
+    func createZone(_ id: UUID) async throws(CloudError) -> any PartyZone
     func join(_ invitation: URL) async throws(CloudError) -> any PartyZone
 }
 
@@ -16,7 +16,9 @@ public protocol PartyZone: Sendable {
     /// Only the person who started a party can add people to it.
     var isOwner: Bool { get }
 
-    func records() async throws(CloudError) -> [CKRecord]
+    /// Everything in it, both as it is stored and what that means. Making sense of a long history takes a while, so this does it in the
+    /// background rather than leave it to the caller.
+    func contents() async throws(CloudError) -> (records: [CKRecord], party: Party)
     /// Saves all of them or none.
     func save(_ records: [CKRecord], policy: CKModifyRecordsOperation.RecordSavePolicy) async throws(CloudError)
     func delete(recordsNamed names: [String]) async throws(CloudError)
@@ -51,6 +53,8 @@ public enum CloudError: Error, Equatable {
     /// Everything in a party counts towards the storage of whoever started it.
     case hostStorageFull
     case unavailable(retryAfter: TimeInterval?)
+
+    var isAboutStorage: Bool { self == .storageFull || self == .hostStorageFull }
 }
 
 extension CloudError: LocalizedError {
@@ -83,7 +87,7 @@ extension PartyCloud {
     /// What to tell whoever owns this phone, now that something in one of their parties has changed.
     public func latestAnnouncement(at now: Date = Date()) async throws(CloudError) -> Announcement? {
         let me = try await me()
-        let parties = try await parties { zone async throws(CloudError) in Party(try await zone.records()) }
+        let parties = try await parties { zone async throws(CloudError) in try await zone.contents().party }
         return News(me: me, now: now, parties: parties).headline
     }
 

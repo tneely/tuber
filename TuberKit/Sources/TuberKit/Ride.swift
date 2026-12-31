@@ -56,7 +56,7 @@ public struct Ride: Codable, Equatable, Identifiable, Sendable {
 
     /// A ride that nobody answers or finishes is over after this long, so a forgotten one can't share locations forever.
     static let lifetime: TimeInterval = 3 * 60 * 60
-    static let longestNote = 200
+    public static let longestNote = 200
 
     public let id: UUID
     public let kind: Kind
@@ -68,11 +68,10 @@ public struct Ride: Codable, Equatable, Identifiable, Sendable {
     private(set) var status: Status
 
     init(_ kind: Kind, by asker: MemberID, note: String = "", at now: Date) {
-        let note = note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longestNote)
         id = UUID()
         self.kind = kind
         self.asker = asker
-        self.note = note.isEmpty ? nil : String(note)
+        self.note = note.trimmed(to: Self.longestNote)
         requestedAt = now
         changedAt = now
         status = .open(declinedBy: [])

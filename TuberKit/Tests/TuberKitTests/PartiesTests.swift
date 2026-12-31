@@ -111,6 +111,64 @@ struct PartiesTests {
         #expect(taylor.model.problem?.localizedDescription == "“Band” is over")
     }
 
+    /// Nobody is left there to follow Taylor, but Tuber keeps running for the other party.
+    @Test(arguments: [false, true])
+    func nobodyIsFollowedOnceTheirPartyIsOver(isUnderway: Bool) async throws {
+        let (taylor, _, sam) = try await twoParties()
+        taylor.location.move(to: 1)
+        try await taylor.requestRide()
+        await world.settle()
+        if isUnderway { try await sam.take(.accept, on: sam.asks.first) }
+        #expect(taylor.location.runsInBackground)
+        #expect(sam.session?.hasRideUnderway == isUnderway)
+
+        try await sam.leave()
+        await world.advance(by: .seconds(15))
+        #expect(taylor.titles == ["Alex"])
+        #expect(!taylor.location.runsInBackground)
+    }
+
+    /// Alex starts a party, but has no room for one. That is no reason to keep them from the party they are in.
+    @Test func startingAPartyWithFullStorage() async throws {
+        let phones = try await world.party(of: "Taylor", "Alex")
+        world.icloud.membersWithFullStorage = [phones[1].member]
+        await phones[1].model.startParty(named: "Band")
+        #expect(phones[1].model.problem as? CloudError == .storageFull)
+        #expect(phones[1].titles == ["Taylor"])
+        #expect(world.icloud.zones.count == 1)
+    }
+
+    @Test func joiningAPartyWithFullStorage() async throws {
+        let phones = try await world.party(of: "Taylor", "Alex")
+        let sam = await world.phone(of: "Sam")
+        await sam.enterName()
+        let code = try await sam.code()
+        world.icloud.membersWithFullStorage = [sam.member]
+        await phones[1].scan(code)
+        #expect(phones[1].model.problem as? CloudError == .hostStorageFull)
+        #expect(phones[1].titles == ["Taylor"])
+
+        world.icloud.membersWithFullStorage = []
+        await phones[1].scan(code)
+        #expect(phones[1].titles == ["Sam", "Taylor"])
+    }
+
+    /// Closing the screen where someone does both saves their name once the other is underway.
+    @Test(arguments: [0, 1, 4, 8, 16])
+    func fixingATypoWhileJoiningAParty(yields: Int) async throws {
+        let phones = try await world.party(of: "Taylor", "Alexx")
+        let sam = await world.phone(of: "Sam")
+        await sam.enterName()
+        let code = try await sam.code()
+        async let scan: Void = phones[1].scan(code)
+        for _ in 0..<yields { await Task.yield() }
+        try await phones[1].model.rename(to: "Alex")
+        await scan
+        await world.advance(by: .seconds(15))
+        #expect(phones[0].others == ["Alex"])
+        #expect(sam.others == ["Alex"])
+    }
+
     @Test func yourNameIsTheSameEverywhere() async throws {
         let (taylor, alex, sam) = try await twoParties()
         try await taylor.model.rename(to: "Tay")

@@ -9,44 +9,30 @@ struct HistoryView: View {
     private var party: Party { session.party }
 
     var body: some View {
-        List {
-            let trips = party.history
+        let trips = party.history
+        TuberList {
             if let typicalPickupTime = party.typicalPickupTime {
                 Section {
                     HistorySummary(count: trips.count, time: typicalPickupTime)
-                        .listRowBackground(TuberStyle.panel)
                 }
                 Section("People") {
                     let tallies = party.tallies
                     let most = tallies.map(\.given).max() ?? 0
                     ForEach(tallies) {
-                        TallyRow(tally: $0, most: most).listRowBackground(TuberStyle.panel)
+                        TallyRow(tally: $0, most: most)
                     }
                 }
                 Section("History") {
                     ForEach(trips) { trip in
-                        LabeledContent {
-                            VStack(alignment: .trailing) {
-                                Text(trip.pickupTime.inMinutes)
-                                if let payment = party.payment(for: trip) {
-                                    Text(party.currency.describe(payment.amount)).font(.subheadline)
-                                } else if session.canPay(for: trip) {
-                                    Button("Pay") { unpaid = trip }.buttonStyle(.borderless).fontWeight(.semibold)
-                                }
-                            }
-                        } label: {
-                            Text("\(party.name(of: trip.driver)) picked up \(party.name(of: trip.rider))")
-                            Text(trip.pickedUpAt.formatted(date: .abbreviated, time: .shortened))
-                        }
-                        .listRowBackground(TuberStyle.panel)
+                        // A stack is always one row. Without it, the list would have to build all of them just to count.
+                        VStack { TripRow(session: session, trip: trip) { unpaid = trip } }
                     }
                 }
             }
         }
-        .tuberList()
         .monospacedDigit()
         .overlay {
-            if party.history.isEmpty {
+            if trips.isEmpty {
                 ContentUnavailableView {
                     VStack(spacing: 12) {
                         TuberCar().frame(width: 82).foregroundStyle(.tint)
@@ -58,14 +44,36 @@ struct HistoryView: View {
             }
         }
         .sheet(item: $unpaid) { trip in
-            PayCard(session: session, trip: trip)
-                .padding(24)
-                .presentationDetents([.medium])
+            ScrollView { PayCard(session: session, trip: trip).padding(24) }
+                .scrollBounceBehavior(.basedOnSize)
+                .presentationDetents([.medium, .large])
                 .presentationBackground(TuberStyle.panel)
                 .onChange(of: session.canPay(for: trip)) { unpaid = nil }
         }
         .navigationTitle("Rides")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct TripRow: View {
+    let session: PartySession
+    let trip: Trip
+    let pay: () -> Void
+
+    var body: some View {
+        let party = session.party
+        LabeledContent {
+            VStack(alignment: .trailing) {
+                Text(trip.pickupTime.inMinutes)
+                if let payment = party.payment(for: trip) {
+                    Text(party.currency.describe(payment.amount)).font(.subheadline)
+                } else if session.canPay(for: trip) {
+                    Button("Pay", action: pay).buttonStyle(.borderless).fontWeight(.semibold)
+                }
+            }
+        } label: {
+            Text("\(party.name(of: trip.driver)) picked up \(party.name(of: trip.rider))")
+            Text(trip.pickedUpAt.formatted(date: .abbreviated, time: .shortened))
+        }
     }
 }
 

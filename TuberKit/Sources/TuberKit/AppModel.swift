@@ -18,7 +18,7 @@ public final class AppModel {
     private enum Errand {
         case join(URL)
         /// `zone` makes sure that trying again doesn't start another one.
-        case startParty(zone: String, name: String)
+        case startParty(zone: UUID, name: String)
     }
 
     struct PartyOver: LocalizedError {
@@ -69,7 +69,7 @@ public final class AppModel {
     }
 
     public func enter(as name: String) async {
-        self.name = name
+        self.name = name.trimmed()
         await start()
     }
 
@@ -80,7 +80,7 @@ public final class AppModel {
     }
 
     public func startParty(named name: String) async {
-        errand = .startParty(zone: "Party-\(UUID().uuidString)", name: name)
+        errand = .startParty(zone: UUID(), name: name)
         await start()
     }
 
@@ -99,6 +99,8 @@ public final class AppModel {
     }
 
     public func rename(to name: String) async throws(CloudError) {
+        // Or else a party this person is just getting into would only learn the old name.
+        await lastMove?.value
         guard case .party(let parties) = screen else { return }
         for session in parties.all { try await session.introduce(name) }
         self.name = name
@@ -133,8 +135,7 @@ public final class AppModel {
         do throws(CloudError) {
             let sessions = try await findParties()
             background.finishLoading(sessions.map(\.id))
-            guard !sessions.isEmpty else { return screen = .welcome }
-            let parties = Parties(sessions, selection: memory.selectedParty)
+            guard let parties = Parties(sessions, selection: memory.selectedParty) else { return screen = .welcome }
             show(.party(parties)) { [self] in
                 await parties.run { problem = PartyOver(title: $0.title) }
                 if !Task.isCancelled { screen = .loading }
@@ -167,10 +168,17 @@ public final class AppModel {
         name = sessions.lazy.compactMap(\.ownName).first ?? name
         guard let name else { return [] }
         try await runErrand(from: &sessions, for: me)
-        if sessions.isEmpty { sessions = [session(in: try await cloud.createZone(named: "Party-\(UUID().uuidString)"), for: me)] }
+        if sessions.isEmpty { sessions = [session(in: try await cloud.createZone(UUID()), for: me)] }
         for session in sessions where session.ownName == nil {
-            try await session.introduce(name)
-            try await session.refresh()
+            do throws(CloudError) {
+                try await session.introduce(name)
+                try await session.refresh()
+            } catch where error.isAboutStorage && sessions.count > 1 {
+                // There is no getting into this one, which is no reason to keep anyone from their other parties.
+                if session.isExpendable { try await session.leave() }
+                sessions.removeAll { $0 === session }
+                problem = error
+            }
         }
         return sessions
     }
@@ -190,10 +198,17 @@ public final class AppModel {
                 errand = nil
                 return problem = error
             }
-        case .startParty(let name, let title):
+        case .startParty(let id, let title):
             screen = .loading
-            zone = try await cloud.createZone(named: name)
-            try await session(in: zone, for: me).rename(to: title)
+            zone = try await cloud.createZone(id)
+            let party = session(in: zone, for: me)
+            do throws(CloudError) {
+                try await party.rename(to: title)
+            } catch where error.isAboutStorage && !sessions.isEmpty {
+                errand = nil
+                try await party.leave()
+                return problem = error
+            }
         }
         errand = nil
         memory.selectedParty = PartyID(zone.id)

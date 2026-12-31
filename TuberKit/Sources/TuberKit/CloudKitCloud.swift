@@ -25,9 +25,9 @@ public struct CloudKitCloud: PartyCloud {
         return zones
     }
 
-    public func createZone(named name: String) async throws(CloudError) -> any PartyZone {
+    public func createZone(_ id: UUID) async throws(CloudError) -> any PartyZone {
         let database = container.privateCloudDatabase
-        let saved = try await database.request { try await $0.save(CKRecordZone(zoneName: name)) }
+        let saved = try await database.request { try await $0.save(CKRecordZone(zoneName: "\(Self.zonePrefix)-\(id.uuidString)")) }
         return CloudKitZone(database: database, id: saved.zoneID)
     }
 
@@ -40,7 +40,7 @@ public struct CloudKitCloud: PartyCloud {
                     _ = try await container.accept(metadata)
                 }
                 return metadata.share.recordID.zoneID
-            } catch CKError.unknownItem, CKError.permissionFailure, CKError.participantMayNeedVerification, CKError.invalidArguments {
+            } catch let error as CKError where error.isAboutInvitation {
                 throw CloudError.badInvitation
             }
         }
@@ -80,8 +80,13 @@ struct CloudKitZone: PartyZone {
 
     var isOwner: Bool { database.databaseScope == .private }
 
+    @concurrent func contents() async throws(CloudError) -> (records: [CKRecord], party: Party) {
+        let records = try await records()
+        return (records, Party(records))
+    }
+
     /// Only loads what has changed since the last time, because a party's history keeps growing.
-    func records() async throws(CloudError) -> [CKRecord] {
+    private func records() async throws(CloudError) -> [CKRecord] {
         try await database.request { database in
             var snapshot = cache.latest.withLock { $0 }
             do {
@@ -156,8 +161,8 @@ struct CloudKitZone: PartyZone {
         do throws(CloudError) {
             try await watch()
         } catch {
-            guard case .unavailable = error else { throw error }
-            // A container learns what a ride is from the first one it saves, and may refuse to watch for any before that.
+            guard case .unavailable(retryAfter: nil) = error else { throw error }
+            // A container learns about a type from the first record of it, and may refuse to watch for any before that.
             let known = Set(try await records().map(\.recordType))
             let unknown = announcedRecords.filter { !known.contains($0.recordType) }
             guard !unknown.isEmpty else { throw error }
@@ -247,18 +252,33 @@ extension CloudError {
         }
     }
 
-    private init(_ error: CKError) {
+    fileprivate init(_ error: CKError) {
+        let error = error.cause
         switch error.code {
-        case .partialFailure:
-            // Every other item in the batch fails with `batchRequestFailed`, which says nothing about why.
-            let causes = error.partialErrorsByItemID?.values.compactMap { $0 as? CKError } ?? []
-            let cause = causes.first { $0.code != .batchRequestFailed }
-            self = cause.map(CloudError.init) ?? .unavailable(retryAfter: error.retryAfterSeconds)
         case .notAuthenticated, .accountTemporarilyUnavailable: self = .signedOut
         case .zoneNotFound, .userDeletedZone: self = .partyGone
         case .serverRecordChanged: self = .conflict
         case .quotaExceeded: self = .storageFull
         default: self = .unavailable(retryAfter: error.retryAfterSeconds)
+        }
+    }
+}
+
+extension CKError {
+    /// Every other item in a batch fails with `batchRequestFailed`, which says nothing about why.
+    fileprivate var cause: CKError {
+        let causes = partialErrorsByItemID?.values.compactMap { $0 as? CKError } ?? []
+        return causes.first { $0.code != .batchRequestFailed } ?? self
+    }
+
+    /// Whether someone who wants to join a party needs another invitation. If in doubt, they do, because Tuber keeps trying any other one,
+    /// and they can't get to the rest of their parties until that works.
+    var isAboutInvitation: Bool {
+        guard case .unavailable = CloudError(self) else { return false }
+        switch cause.code {
+        case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy, .serverResponseLost,
+             .operationCancelled: return false
+        default: return true
         }
     }
 }

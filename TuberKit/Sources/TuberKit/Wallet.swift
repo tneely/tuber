@@ -3,7 +3,7 @@ import Foundation
 /// What a party calls its money. It is only worth what its members make of it.
 public struct Currency: Codable, Equatable, Sendable {
     public static let standard = Currency(singular: "tuble", plural: "tubles")
-    static let longestName = 24
+    public static let longestName = 24
 
     public let singular: String
     public let plural: String
@@ -15,11 +15,10 @@ public struct Currency: Codable, Equatable, Sendable {
 
     /// `nil` without a name. Without a word for a single one, it makes a guess that works for most.
     public init?(plural: String, singular: String = "") {
-        let plural = plural.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longestName)
-        let singular = singular.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longestName)
-        guard !plural.isEmpty else { return nil }
-        let guess = plural.count > 1 && plural.hasSuffix("s") ? plural.dropLast() : plural
-        self.init(singular: String(singular.isEmpty ? guess : singular), plural: String(plural))
+        guard let plural = plural.trimmed(to: Self.longestName) else { return nil }
+        let ending = ["atoes", "sses", "shes", "ches", "xes"].contains(where: plural.hasSuffix) ? 2 : plural.hasSuffix("s") ? 1 : 0
+        let guess = plural.count > ending ? String(plural.dropLast(ending)) : plural
+        self.init(singular: singular.trimmed(to: Self.longestName) ?? guess, plural: plural)
     }
 
     /// The name on its own, rather than in the middle of a sentence.
@@ -72,6 +71,13 @@ public struct Favor: Codable, Equatable, Identifiable, Sendable {
         var recoverySuggestion: String? { "Give someone a ride to earn more." }
     }
 
+    struct HelperGone: LocalizedError {
+        var errorDescription: String? { "They’ve left the party" }
+        var recoverySuggestion: String? { "Ask someone else." }
+    }
+
+    public static let longestText = 200
+
     public let id: UUID
     public let asker: MemberID
     public let helper: MemberID
@@ -85,7 +91,7 @@ public struct Favor: Codable, Equatable, Identifiable, Sendable {
         id = UUID()
         self.asker = asker
         self.helper = helper
-        self.text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Ride.longestNote))
+        self.text = text.trimmed(to: Self.longestText) ?? ""
         self.price = max(1, price)
         askedAt = now
         changedAt = now
@@ -143,8 +149,6 @@ public enum Entry: Equatable, Identifiable, Sendable {
 }
 
 extension Party {
-    public var currency: Currency { customCurrency ?? .standard }
-
     /// What someone has earned with rides and not spent. A favor costs them from the moment they ask, so that they can't spend the same
     /// money twice, until the answer is no.
     public func balance(of member: MemberID) -> Int {

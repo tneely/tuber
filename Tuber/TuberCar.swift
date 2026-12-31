@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The mark idles while Tuber is loading or joining a party.
 struct TuberCar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var isDriving = false

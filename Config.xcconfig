@@ -1,5 +1,5 @@
 // Your team ID, from "Membership details" on https://developer.apple.com/account.
-DEVELOPMENT_TEAM =
+DEVELOPMENT_TEAM = 222B36Q5SD
 
 // Has to be unique across all of Apple's apps. The iCloud container is named after it.
 APP_ID = com.tneely.tuber

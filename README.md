@@ -45,20 +45,23 @@ Builds from TestFlight stop working after 90 days, and builds from Xcode within 
 
 ## Good to know
 
-- Whoever starts a party is the only one who can add people to it. Anyone in it can change its name.
+- Whoever starts a party can show its invitation code. Anyone in the party can change its name.
 - You can be in several parties, and switch between them by tapping the name of the party at the top of the map. Alerts arrive from all
   of them, but you can only be in one ride at a time.
-- A code works for anyone with Tuber until the party ends, so only show it to people you'd like to ride with.
+- The invitation link in a code can be forwarded and works until the party ends. Party members can read and change the party's
+  shared iCloud records, so share the code with people you trust.
 - A request or an offer goes to everyone in the party. The first one to accept gets it. An offer stands for half an hour.
 - Tubles aren't worth anything outside the party. Whoever took a ride decides what it was worth, and paying for it costs them nothing.
-  Asking for a favor does, unless the answer is no. Only the two people involved get to see what the favor is.
+  Asking for a favor does, unless the answer is no. The app shows the details to the two people involved. The party's iCloud data
+  includes the full favor record.
 - Each party has its own money, and anyone in it can change what it's called.
-- Nobody can see where you are, except during a ride: from asking, offering or accepting until one of you confirms the pickup. A ride
-  that everyone forgets about ends after three hours.
+- Tuber shares your location with the party from when you ask for, offer or accept a ride until it ends. A ride that everyone
+  forgets about ends after three hours. The last position is cleared on the next successful sync after the ride ends or you turn
+  off precise location access.
 - Tuber keeps a history of who picked up whom, when, and how long that took, but not where. Everyone in the party can see it.
 - Everyone in a party needs the same version of Tuber. Different ones may not see each other's requests.
-- During a ride, the others can follow you even while you use another app or your phone is locked, but not after you swipe Tuber
-  away in the app switcher. Alerts arrive either way.
+- During a ride, location updates continue while you use another app or your phone is locked. Swiping Tuber away stops updates.
+  Alerts arrive either way.
 
 ## Help and privacy
 

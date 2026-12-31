@@ -34,6 +34,11 @@ public struct Currency: Codable, Equatable, Sendable {
 public struct Payment: Codable, Equatable, Sendable {
     public static let range = 1...1000
 
+    struct NotPayable: LocalizedError {
+        var errorDescription: String? { "This ride can’t be paid for anymore" }
+        var recoverySuggestion: String? { "Check your ride history." }
+    }
+
     let trip: Trip.ID
     public let rider: MemberID
     public let driver: MemberID
@@ -149,17 +154,30 @@ public enum Entry: Equatable, Identifiable, Sendable {
 }
 
 extension Party {
+    func payableTrip(_ id: Trip.ID, by rider: MemberID) -> Trip? {
+        guard let trip = trips[id], trip.rider == rider, payments[id] == nil else { return nil }
+        guard members[rider] != nil, members[trip.driver] != nil else { return nil }
+        return trip
+    }
+
+    private var chargedFavors: some Sequence<Favor> {
+        favors.values.lazy.filter { $0.isOpen || $0.isPromised }
+    }
+
     /// What someone has earned with rides and not spent. A favor costs them from the moment they ask, so that they can't spend the same
     /// money twice, until the answer is no.
     public func balance(of member: MemberID) -> Int {
         let earned = payments.values.reduce(0) { $1.driver == member ? $0 + $1.amount : $0 }
-        let spent = favors.values.reduce(0) { $1.asker == member && ($1.isOpen || $1.isPromised) ? $0 + $1.price : $0 }
+        let spent = chargedFavors.reduce(0) { $1.asker == member ? $0 + $1.price : $0 }
         return earned - spent
     }
 
     /// Everyone who is still in the party, starting with the richest.
     public var balances: [Balance] {
-        let balances = members.values.map { Balance(member: $0, amount: balance(of: $0.id)) }
+        var amounts: [MemberID: Int] = [:]
+        for payment in payments.values { amounts[payment.driver, default: 0] += payment.amount }
+        for favor in chargedFavors { amounts[favor.asker, default: 0] -= favor.price }
+        let balances = members.values.map { Balance(member: $0, amount: amounts[$0.id, default: 0]) }
         return balances.sorted { ($1.amount, $0.member.name) < ($0.amount, $1.member.name) }
     }
 

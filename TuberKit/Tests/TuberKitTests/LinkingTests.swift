@@ -167,6 +167,24 @@ struct LinkingTests {
         #expect(alex.others == ["Taylor"])
     }
 
+    @Test func aSecondCodeCanArriveWhileTheFirstIsJoining() async throws {
+        let taylor = await phone(of: "Taylor")
+        let robin = await phone(of: "Robin")
+        let alex = await phone(of: "Alex")
+        let codes = (try await taylor.code(), try await robin.code())
+
+        alex.network.failOnce(.heldReply, after: 4)
+        async let first: Void = alex.scan(codes.0)
+        await alex.network.waitUntilHoldingReply()
+        async let second: Void = alex.scan(codes.1)
+        await world.settle()
+        alex.network.releaseReply()
+        _ = await (first, second)
+
+        #expect(alex.titles == ["Robin", "Taylor"])
+        #expect(alex.session?.id == robin.session?.id)
+    }
+
     /// How the last sync with the old party ends says nothing about the connection or the new one.
     @Test(arguments: [false, true])
     func scanningDuringASync(dropsCancelledRequests: Bool) async throws {

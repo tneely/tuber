@@ -285,6 +285,22 @@ struct RideTests {
         #expect(taylor.session?.party.position(of: alex.member, during: ride) == nil)
     }
 
+    @Test func revokingLocationPermissionErasesTheSharedPosition() async throws {
+        let (taylor, alex) = try await world.rideInProgress()
+        await world.advance(by: .seconds(6))
+        let ride = try #require(taylor.phase?.ride)
+        #expect(taylor.position(of: alex) != nil)
+        #expect(world.peopleFollowed == [taylor.member, alex.member])
+
+        alex.location.latest = nil
+        alex.location.isDenied = true
+        await world.advance(by: .seconds(6))
+
+        #expect(taylor.phase?.ride == ride)
+        #expect(taylor.position(of: alex) == nil)
+        #expect(world.peopleFollowed == [taylor.member])
+    }
+
     /// Both would wait for the other forever if they only saw their own request.
     @Test(arguments: 0..<2)
     func askingEachOtherAtOnce(whoDrives: Int) async throws {

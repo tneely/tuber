@@ -243,12 +243,15 @@ extension CKOperation.Configuration {
 
 extension CloudError {
     init(_ error: any Error) {
-        // The log gets the whole story. `CloudError` only keeps what the app can act on.
-        Logger(subsystem: "Tuber", category: "iCloud").error("\(error, privacy: .public)")
+        let logger = Logger(subsystem: "Tuber", category: "iCloud")
         switch error {
         case let error as CloudError: self = error
-        case let error as CKError: self.init(error)
-        default: self = .unavailable(retryAfter: nil)
+        case let error as CKError:
+            logger.error("CloudKit error \(error.code.rawValue, privacy: .public)")
+            self.init(error)
+        default:
+            logger.error("Unexpected iCloud error")
+            self = .unavailable(retryAfter: nil)
         }
     }
 

@@ -85,21 +85,25 @@ public final class PartySession: Identifiable {
 
     /// The ride this member has just taken, if they have yet to say what it was worth.
     public var unpaidTrip: Trip? {
-        let last = party.trips.values.filter { $0.rider == me }.max { $0.pickedUpAt < $1.pickedUpAt }
+        let taken = party.trips.values.lazy.filter { $0.rider == self.me }
+        let last = taken.max { $0.pickedUpAt < $1.pickedUpAt }
         guard let trip = last, canPay(for: trip) else { return nil }
         return time.now() < trip.pickedUpAt + 3 * 60 * 60 ? trip : nil
     }
 
     public func canPay(for trip: Trip) -> Bool {
-        trip.rider == me && party.payments[trip.id] == nil && party.members[trip.driver] != nil
+        party.payableTrip(trip.id, by: me) != nil
     }
 
     public func pay(_ amount: Int, for trip: Trip) async throws {
         defer { wake() }
-        let payment = Payment(amount, for: trip, at: time.now())
+        let now = time.now()
         party.payments[trip.id] = try await commit { current in
             // An attempt whose reply got lost may have been for another amount.
-            if let earlier = current.payments[trip.id] { (earlier, []) } else { (payment, [payment]) }
+            if let earlier = current.payments[trip.id], earlier.rider == me { return (earlier, []) }
+            guard let trip = current.payableTrip(trip.id, by: me) else { throw Payment.NotPayable() }
+            let payment = Payment(amount, for: trip, at: now)
+            return (payment, [payment])
         }
     }
 
@@ -144,6 +148,7 @@ public final class PartySession: Identifiable {
             isDue = false
             do throws(CloudError) {
                 try await sync()
+                guard !Task.isCancelled else { return }
                 trouble = nil
             } catch {
                 // A sync that was cut short says nothing about the connection.
@@ -160,7 +165,9 @@ public final class PartySession: Identifiable {
         let before = party
         let latest = try await zone.contents().party
         // A change made here while that was loading is newer than what loaded.
-        if party == before { party = latest }
+        guard !Task.isCancelled, party == before else { return }
+        // A ride can expire even if nobody writes to the party.
+        if latest == before { updatePhase() } else { party = latest }
     }
 
     func introduce(_ name: String) async throws(CloudError) {
@@ -198,7 +205,9 @@ public final class PartySession: Identifiable {
 
     private func sync() async throws(CloudError) {
         try await refresh()
+        guard !Task.isCancelled else { return }
         await giveUpOtherRides()
+        guard !Task.isCancelled else { return }
         try await sharePosition()
         if !isSubscribed {
             try await zone.subscribe()
@@ -217,9 +226,8 @@ public final class PartySession: Identifiable {
         }
     }
 
-    /// Publishes this phone's position while someone needs it, and erases it afterwards.
     private func sharePosition() async throws(CloudError) {
-        guard let ride = sharedRide else {
+        guard !location.isDenied, let ride = sharedRide else {
             guard party.positions[me] != nil else { return }
             try await zone.delete(recordsNamed: [SharedPosition.recordName(for: me.rawValue)])
             return party.positions[me] = nil

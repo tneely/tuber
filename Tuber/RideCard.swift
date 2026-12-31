@@ -79,7 +79,11 @@ struct RideCard: View {
         let name = party.name(of: driver)
         let car = party.position(of: driver, during: ride)
         Headline(title: ride.hasArrived ? "\(name) is here" : "\(name) is on the way", note: ride.note) {
-            if ride.hasArrived { Text("Time to head out.") } else { TravelTime(who: name, from: car, to: here) }
+            if ride.hasArrived {
+                Text("Time to head out.")
+            } else {
+                TravelTime(who: name, from: car, to: here).id(ride.id)
+            }
             if let car { LastSeen(position: car) }
         }
         ButtonRow {
@@ -92,7 +96,11 @@ struct RideCard: View {
         let name = party.name(of: rider)
         let pickup = party.position(of: rider, during: ride)
         Headline(title: ride.hasArrived ? "Waiting for \(name)" : "Picking up \(name)", note: ride.note) {
-            if ride.hasArrived { Text("\(name) knows that you’re here.") } else { TravelTime(who: name, from: here, to: pickup) }
+            if ride.hasArrived {
+                Text("\(name) knows that you’re here.")
+            } else {
+                TravelTime(who: name, from: here, to: pickup).id(ride.id)
+            }
             if let pickup { LastSeen(position: pickup) }
         }
         ButtonRow {

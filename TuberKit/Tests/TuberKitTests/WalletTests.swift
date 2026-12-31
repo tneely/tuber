@@ -227,6 +227,30 @@ struct WalletTests {
         #expect(alex.session?.party == taylor.session?.party)
     }
 
+    @Test func onlyTheRiderCanPay() async throws {
+        let (taylor, alex) = try await world.finishedRide()
+        let trip = try #require(alex.session?.unpaidTrip)
+        let driver = try #require(taylor.session)
+        await #expect(throws: Payment.NotPayable.self) { try await driver.pay(20, for: trip) }
+        #expect(driver.balance == 0)
+    }
+
+    @Test func aPaymentRechecksWhetherTheDriverIsStillInTheParty() async throws {
+        let phones = try await world.party(of: "Sam", "Taylor", "Alex")
+        let (taylor, alex) = (phones[1], phones[2])
+        try await alex.requestRide()
+        await world.settle()
+        try await taylor.take(.accept, on: taylor.asks.first)
+        try await taylor.take(.pickUp, on: taylor.phase?.ride)
+        await world.settle()
+
+        let rider = try #require(alex.session)
+        let trip = try #require(rider.unpaidTrip)
+        try await taylor.leave()
+        await #expect(throws: Payment.NotPayable.self) { try await rider.pay(20, for: trip) }
+        #expect(rider.party.payment(for: trip) == nil)
+    }
+
     @Test func askingAgainAfterALostReplyIsStillOneFavor() async throws {
         let (taylor, alex) = try await world.finishedRide()
         try await alex.pay(20)

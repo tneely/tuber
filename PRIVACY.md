@@ -7,24 +7,29 @@ of Tuber can't see it, unless they are in your party.
 
 ## What Tuber stores
 
-Each party is stored in the iCloud account of whoever started it, and everyone in the party can access it. It holds:
+Each party is stored in the iCloud account of whoever started it. Everyone in the party can read and change its shared iCloud records.
+Anyone with the invitation link and an iCloud account can join while the party exists. The QR code contains that link.
+
+The party holds:
 
 - **Your first name**, or whatever you enter instead.
-- **Your location, during a ride only.** Tuber shares it from when you ask for, offer or accept a ride until the ride ends, even while
-  Tuber is in the background. Then Tuber deletes it. A forgotten ride ends after three hours.
+- **Your location.** Tuber shares it with the party when you ask for, offer or accept a ride, even while Tuber is in the background.
+  A forgotten ride ends after three hours. Once Tuber can sync with iCloud, it clears the shared location if the ride is over or
+  precise location access is off.
 - **Your latest ride request or offer**, with its note.
 - **Past rides:** who picked up whom, when, and how long the pickup took, but not where.
-- **Payments and favors** in the party's own play money, which isn't worth anything. Tuber only shows what a favor is to the two people
-  involved.
+- **Payments and favors** in the party's own play money, which isn't worth anything. The app shows favor details only to the two
+  people involved. The full favor record is part of the party's shared iCloud data.
 - **The name of the party and of its money.**
 
-Tuber encrypts all of this in iCloud. A few settings, such as the party you looked at last, stay on your iPhone.
+Tuber stores this data in iCloud's encrypted record fields. A few settings, such as the party you looked at last, stay on your iPhone.
 
 ## What Tuber uses on your iPhone
 
 - **Location:** to show you on the map and, during a ride, to the people in your party.
 - **Camera:** to scan invitation codes. Tuber doesn't keep or send any pictures.
-- **Notifications:** to tell you about rides, payments and favors.
+- **Notifications:** to tell you about rides, payments and favors. Previews can show ride notes or favor details, depending on your
+  iPhone's notification settings.
 
 ## Who else is involved
 

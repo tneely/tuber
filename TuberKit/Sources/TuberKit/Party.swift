@@ -73,8 +73,9 @@ public struct Party: Equatable, Sendable {
 
     /// What to call the party on the phone of `me`. Without a name, it goes by who else is in it.
     func title(for me: MemberID) -> String {
+        if let name { return name }
         let others = others(than: me).map(\.name)
-        return name ?? (others.isEmpty ? "New party" : others.formatted(.list(type: .and)))
+        return others.isEmpty ? "New party" : others.formatted(.list(type: .and))
     }
 
     public func position(of member: MemberID, during ride: Ride) -> Position? {

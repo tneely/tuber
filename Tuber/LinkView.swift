@@ -55,15 +55,15 @@ struct LinkView: View {
 struct InvitationCode: View {
     let session: PartySession
     var instruction: LocalizedStringKey = "Have them scan this code."
-    @State private var link: URL?
+    @State private var image: UIImage?
     @State private var hasFailed = false
 
     var body: some View {
         VStack(spacing: 20) {
+            code
             Text(instruction)
                 .foregroundStyle(TuberStyle.muted)
                 .multilineTextAlignment(.center)
-            code
         }
         .task { hasFailed = (try? await load()) == nil }
     }
@@ -80,8 +80,8 @@ struct InvitationCode: View {
     }
 
     @ViewBuilder private var codeContent: some View {
-        if let link {
-            Image(uiImage: .qrCode(for: link))
+        if let image {
+            Image(uiImage: image)
                 .interpolation(.none)
                 .resizable()
                 .accessibilityLabel("Invitation QR code")
@@ -93,7 +93,7 @@ struct InvitationCode: View {
     }
 
     private func load() async throws {
-        link = try await session.invitation()
+        image = .qrCode(for: try await session.invitation())
     }
 }
 

@@ -37,14 +37,16 @@ extension View {
     }
 
     /// Actions that stay in reach while everything else scrolls behind them.
-    func actionBar(@ViewBuilder _ actions: () -> some View) -> some View {
+    func actionBar(visible: Bool = true, @ViewBuilder _ actions: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 12, content: actions)
-                .frame(maxWidth: TuberStyle.contentWidth)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity)
-                .background(TuberStyle.canvas)
+            if visible {
+                VStack(spacing: 12, content: actions)
+                    .frame(maxWidth: TuberStyle.contentWidth)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity)
+                    .background(TuberStyle.canvas)
+            }
         }
     }
 

@@ -25,9 +25,9 @@ struct ActionButton: View {
                     try await action()
                 } catch {
                     problem.wrappedValue = error
+                    await announce(error)
                 }
                 isBusy = false
-                await announce(problem.wrappedValue)
             }
         } label: {
             Group {
@@ -47,8 +47,8 @@ struct ActionButton: View {
     }
 
     /// Whoever has put the phone away by now believes that it worked.
-    private func announce(_ problem: (any Error)?) async {
-        guard let problem, UIApplication.shared.applicationState == .background else { return }
+    private func announce(_ problem: any Error) async {
+        guard UIApplication.shared.applicationState == .background else { return }
         let content = UNMutableNotificationContent()
         content.title = problem.localizedDescription
         content.body = "That may not have gone through. Open Tuber to check."
@@ -150,22 +150,26 @@ private struct FairShares: Layout {
     }
 }
 
-/// Content in the middle, which scrolls if it doesn't fit, above actions that are always in reach.
+/// Content in the middle, with actions that join the scroll view at accessibility sizes.
 struct Page<Content: View, Actions: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) { content }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: TuberStyle.contentWidth)
-                .padding(24)
-                .frame(maxWidth: .infinity)
+            VStack(spacing: 20) {
+                content
+                if typeSize.isAccessibilitySize { actions }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: TuberStyle.contentWidth)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
-        .actionBar { actions }
+        .actionBar(visible: !typeSize.isAccessibilitySize) { actions }
         .background(TuberStyle.canvas.ignoresSafeArea())
     }
 }

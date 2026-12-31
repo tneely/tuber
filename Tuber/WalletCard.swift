@@ -25,6 +25,7 @@ struct PayCard: View {
     let trip: Trip
     /// Offers a way around the question, if there is one.
     var skip: (() -> Void)?
+    var problem: Binding<(any Error)?>?
     @State private var isChoosing = false
     @State private var otherAmount = ""
 
@@ -38,14 +39,18 @@ struct PayCard: View {
     }
 
     var body: some View {
+        @Bindable var model = model
+        let payProblem = problem ?? $model.problem
         VStack(alignment: .leading, spacing: 16) {
             Headline(title: "How many \(currency.plural) was that ride worth?") {
                 Text("\(driver) picked you up \(pickup).")
             }
             ButtonRow {
                 ForEach([5, 10, 20], id: \.self) { amount in
-                    ActionButton(title: "\(amount)", appearance: .secondary) { try await session.pay(amount, for: trip) }
-                        .accessibilityLabel("Pay \(currency.describe(amount))")
+                    ActionButton(title: "\(amount)", appearance: .secondary, problem: payProblem) {
+                        try await session.pay(amount, for: trip)
+                    }
+                    .accessibilityLabel("Pay \(currency.describe(amount))")
                 }
             }
             ButtonRow {
@@ -59,7 +64,14 @@ struct PayCard: View {
             Button("Cancel", role: .cancel) {}
             Button("Pay") {
                 guard let amount = Int(typed: otherAmount) else { return }
-                Task { await model.attempt { try await session.pay(amount, for: trip) } }
+                payProblem.wrappedValue = nil
+                Task {
+                    do {
+                        try await session.pay(amount, for: trip)
+                    } catch {
+                        payProblem.wrappedValue = error
+                    }
+                }
             }
             .disabled(!Payment.range.contains(Int(typed: otherAmount) ?? 0))
         } message: {

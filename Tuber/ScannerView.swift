@@ -96,25 +96,32 @@ private final class Scanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         guard session.canAddInput(input), session.canAddOutput(output) else { return }
         session.addInput(input)
         session.addOutput(output)
+        guard output.availableMetadataObjectTypes.contains(.qr) else { return }
         output.setMetadataObjectsDelegate(self, queue: .main)
         output.metadataObjectTypes = [.qr]
         queue.async { [self] in session.startRunning() }
     }
 
     func stop() {
+        onScan = nil
         queue.async { [self] in session.stopRunning() }
     }
 
     nonisolated func metadataOutput(
         _ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection
     ) {
-        let links = objects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }.compactMap(URL.init(string:))
-        // Every invitation is a link to iCloud. Any other code in view means nothing to Tuber.
-        guard let invitation = links.first(where: { $0.host()?.contains("icloud.com") == true }) else { return }
+        let codes = objects.lazy.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
+        let links = codes.compactMap(URL.init(string:))
+        let invitation = links.first { url in
+            guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased() else { return false }
+            return host == "icloud.com" || host.hasSuffix(".icloud.com")
+        }
+        guard let invitation else { return }
         MainActor.assumeIsolated {
             // The camera reports the same code many times a second.
-            onScan?(invitation)
+            let callback = onScan
             onScan = nil
+            callback?(invitation)
         }
     }
 }

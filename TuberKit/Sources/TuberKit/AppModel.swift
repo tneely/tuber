@@ -15,7 +15,7 @@ public final class AppModel {
     }
 
     /// Where this person wants to go, until this phone has taken them there or knows that the way leads nowhere.
-    private enum Errand {
+    private enum Errand: Equatable {
         case join(URL)
         /// `zone` makes sure that trying again doesn't start another one.
         case startParty(zone: UUID, name: String)
@@ -184,9 +184,9 @@ public final class AppModel {
     }
 
     private func runErrand(from sessions: inout [PartySession], for me: MemberID) async throws(CloudError) {
+        guard let errand else { return }
         let zone: any PartyZone
         switch errand {
-        case nil: return
         case .join(let invitation):
             screen = .linking
             // Before joining, so that a code this phone showed earlier can't lead anyone into a party with nobody in it.
@@ -195,7 +195,7 @@ public final class AppModel {
             do throws(CloudError) {
                 zone = try await cloud.join(invitation)
             } catch where error == .badInvitation || error == .partyGone {
-                errand = nil
+                finish(errand)
                 return problem = error
             }
         case .startParty(let id, let title):
@@ -205,14 +205,19 @@ public final class AppModel {
             do throws(CloudError) {
                 try await party.rename(to: title)
             } catch where error.isAboutStorage && !sessions.isEmpty {
-                errand = nil
+                finish(errand)
                 try await party.leave()
                 return problem = error
             }
         }
-        errand = nil
+        finish(errand)
         memory.selectedParty = PartyID(zone.id)
         if !sessions.contains(where: { $0.id == PartyID(zone.id) }) { sessions.append(session(in: zone, for: me)) }
+    }
+
+    private func finish(_ completed: Errand) {
+        // A new invitation can arrive while iCloud is finishing the first one.
+        if errand == completed { errand = nil }
     }
 
     private func session(in zone: any PartyZone, for me: MemberID) -> PartySession {

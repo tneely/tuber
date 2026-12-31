@@ -5,6 +5,7 @@ import TuberKit
 struct HistoryView: View {
     let session: PartySession
     @State private var unpaid: Trip?
+    @State private var paymentProblem: (any Error)?
 
     private var party: Party { session.party }
 
@@ -43,11 +44,12 @@ struct HistoryView: View {
                 }
             }
         }
-        .sheet(item: $unpaid) { trip in
-            ScrollView { PayCard(session: session, trip: trip).padding(24) }
+        .sheet(item: $unpaid, onDismiss: { paymentProblem = nil }) { trip in
+            ScrollView { PayCard(session: session, trip: trip, problem: $paymentProblem).padding(24) }
                 .scrollBounceBehavior(.basedOnSize)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(TuberStyle.panel)
+                .problemAlert($paymentProblem)
                 .onChange(of: session.canPay(for: trip)) { unpaid = nil }
         }
         .navigationTitle("Rides")

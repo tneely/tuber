@@ -27,8 +27,10 @@ struct PartyView: View {
         NavigationStack {
             TuberList {
                 Section {
-                    HStack {
-                        TextField("Name this party", text: $partyName).font(TuberStyle.title).submitLabel(.done)
+                    HStack(alignment: .firstTextBaseline) {
+                        TextField("Name this party", text: $partyName, axis: .vertical)
+                            .font(TuberStyle.title)
+                            .lineLimit(1...3)
                         Image(systemName: "pencil").foregroundStyle(.tint).accessibilityHidden(true)
                     }
                 }

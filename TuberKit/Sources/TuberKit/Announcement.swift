@@ -91,7 +91,6 @@ struct News {
         return ("\(rider) paid you \(amount)", "You have \(party.currency.describe(party.balance(of: me))) now.", .medium)
     }
 
-    /// What the favor is stays between the two people it is about.
     private func message(about favor: Favor, in party: Party) -> Message {
         let (asker, helper) = (party.name(of: favor.asker), party.name(of: favor.helper))
         let price = party.currency.describe(favor.price)

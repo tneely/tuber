@@ -11,27 +11,29 @@ struct WalletView: View {
 
     var body: some View {
         let entries = party.entries
+        let balance = session.balance
+        let favors = session.openFavors
         TuberList {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading) {
-                        Text(session.balance.formatted())
+                        Text(balance.formatted())
                             .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                             .foregroundStyle(.tint)
-                        Text("\(session.balance == 1 ? currency.singular : currency.plural) to spend").foregroundStyle(TuberStyle.muted)
+                        Text("\(balance == 1 ? currency.singular : currency.plural) to spend").foregroundStyle(TuberStyle.muted)
                     }
                     .accessibilityElement(children: .combine)
                     Button("Cash in") { isCashingIn = true }
                         .modifier(ActionAppearance.primary)
-                        .disabled(session.balance < 1 || session.others.isEmpty)
+                        .disabled(balance < 1 || session.others.isEmpty)
                 }
                 .padding(.vertical, 8)
             } footer: {
-                if session.balance < 1 { Text("Give someone a ride, and they can pay you in \(currency.plural).") }
+                if balance < 1 { Text("Give someone a ride, and they can pay you in \(currency.plural).") }
             }
-            if !session.openFavors.isEmpty {
+            if !favors.isEmpty {
                 Section("Waiting for an answer") {
-                    ForEach(session.openFavors) { favor in
+                    ForEach(favors) { favor in
                         FavorCard(session: session, favor: favor).padding(.vertical, 4)
                     }
                 }
@@ -103,31 +105,36 @@ private struct FavorForm: View {
     private var price: Int { Int(typed: amount) ?? 0 }
 
     var body: some View {
+        let others = session.others
+        let balance = session.balance
+        let price = price
+        let recipient = others.first { $0.id == helper }
         NavigationStack {
             TuberList {
                 Section {
                     TextField("A back rub, a home-cooked dinner…", text: $text, axis: .vertical).limit($text, to: Favor.longestText)
-                    if session.others.count > 1 {
+                    if others.count > 1 || (!others.isEmpty && recipient == nil) {
                         Picker("From", selection: $helper) {
-                            ForEach(session.others) { Text($0.name).tag(Optional($0.id)) }
+                            Text("Choose someone").tag(MemberID?.none)
+                            ForEach(others) { Text($0.name).tag(Optional($0.id)) }
                         }
                     }
                     LabeledContent(currency.title) {
                         TextField(currency.title, text: $amount).keyboardType(.numberPad)
                     }
                 } footer: {
-                    Text(price > session.balance
-                        ? "You only have \(currency.describe(session.balance))."
-                        : "You have \(currency.describe(session.balance)). If the answer is no, you keep them.")
+                    Text(price > balance
+                        ? "You only have \(currency.describe(balance))."
+                        : "You have \(currency.describe(balance)). If the answer is no, you keep them.")
                 }
             }
             .actionBar {
-                if let helper {
-                    ActionButton(title: "Ask \(session.party.name(of: helper))", problem: $problem) {
-                        try await session.cashIn(price, for: text, from: helper)
+                if let recipient {
+                    ActionButton(title: "Ask \(recipient.name)", problem: $problem) {
+                        try await session.cashIn(price, for: text, from: recipient.id)
                         dismiss()
                     }
-                    .disabled(text.trimmed() == nil || price < 1 || price > session.balance)
+                    .disabled(text.trimmed() == nil || price < 1 || price > balance)
                 }
             }
             .problemAlert($problem)
@@ -135,6 +142,9 @@ private struct FavorForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+        }
+        .onChange(of: others.map(\.id)) { _, members in
+            if let helper, !members.contains(helper) { self.helper = nil }
         }
         .presentationDetents([.medium, .large])
     }

@@ -21,7 +21,9 @@ struct TravelTime: View {
             }
         }
         .task(id: route?.checkpoint) {
-            estimate = await route?.drivingTime() ?? estimate
+            let latest = await route?.drivingTime()
+            guard !Task.isCancelled else { return }
+            estimate = latest
         }
     }
 }

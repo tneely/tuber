@@ -24,6 +24,7 @@ final class BackgroundLocation {
     }
 
     var latest: Position? { source.latest }
+    var isDenied: Bool { source.isDenied }
 
     func setNeeded(_ isNeeded: Bool, by party: PartyID) {
         if isNeeded { parties.insert(party) } else { parties.remove(party) }

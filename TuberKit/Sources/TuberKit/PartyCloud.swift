@@ -13,7 +13,6 @@ public protocol PartyCloud: Sendable {
 /// The storage a party shares, reduced to what CloudKit guarantees about it.
 public protocol PartyZone: Sendable {
     var id: CKRecordZone.ID { get }
-    /// Only the person who started a party can add people to it.
     var isOwner: Bool { get }
 
     /// Everything in it, both as it is stored and what that means. Making sense of a long history takes a while, so this does it in the

@@ -82,6 +82,9 @@ struct PartyView: View {
                             Label("Appearance", systemImage: "paintpalette")
                         }
                     }
+                    Link(destination: URL(string: "https://github.com/tneely/tuber/blob/main/PRIVACY.md")!) {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }
                 }
                 Section {
                     Button(leaveTitle, role: .destructive) { isLeaving = true }

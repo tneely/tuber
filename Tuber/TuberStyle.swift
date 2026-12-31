@@ -14,7 +14,8 @@ enum TuberStyle {
 
     static func color(_ value: UInt32) -> Color { Color(uiColor: rgb(value)) }
 
-    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+    /// Not on the main actor, because SwiftUI also resolves colors on other threads while it animates.
+    nonisolated static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             rgb(traits.userInterfaceStyle == .dark ? dark : light)
         })

@@ -4,6 +4,10 @@ Rides from your favorite people. Link your phones with a QR code, and anyone in 
 one. Whoever drives sees where to go, and the person waiting watches the car approach and hears when it's there. Afterwards, they can pay
 for the ride in tubles, which buy favors.
 
+[![Alex asks for a ride, Sam accepts and drives over, and Alex pays in tubles, which Sam cashes in for dinner](docs/tuber.webp)](docs/tuber.mp4)
+
+[Watch it as a video](docs/tuber.mp4) to pause or go back.
+
 ## Setting it up
 
 You need:

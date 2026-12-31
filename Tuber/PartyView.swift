@@ -4,6 +4,7 @@ import TuberKit
 /// Everything about the party that isn't a ride, and the way to other parties.
 struct PartyView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppAppearance.self) private var appearance
     @Environment(\.dismiss) private var dismiss
     let parties: Parties
     /// Stays the one this opened with, so that a name meant for one party can't end up on another.
@@ -26,9 +27,12 @@ struct PartyView: View {
             List {
                 Section {
                     HStack {
-                        TextField("Name this party", text: $partyName).font(.title2.bold()).submitLabel(.done)
-                        Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("Name this party", text: $partyName).font(TuberStyle.title).submitLabel(.done)
+                        Image(systemName: "pencil").foregroundStyle(.tint).accessibilityHidden(true)
                     }
+                    .listRowBackground(TuberStyle.panel)
+                }
+                Section {
                     LabeledContent {
                         TextField("Your first name", text: $name)
                             .textContentType(.givenName)
@@ -37,14 +41,25 @@ struct PartyView: View {
                     } label: {
                         Label("You", systemImage: "person.crop.circle.fill")
                     }
-                    ForEach(session.others) { Label($0.name, systemImage: "person.crop.circle") }
+                    .listRowBackground(TuberStyle.panel)
+                    ForEach(session.others) {
+                        Label($0.name, systemImage: "person.crop.circle")
+                            .listRowBackground(TuberStyle.panel)
+                    }
                     if session.isOwner {
                         NavigationLink {
-                            InvitationCode(session: session).navigationTitle("Add someone")
+                            Page {
+                                InvitationCode(session: session)
+                            } actions: {}
+                            .navigationTitle("Add someone")
+                            .navigationBarTitleDisplayMode(.inline)
                         } label: {
                             Label("Add someone", systemImage: "qrcode")
                         }
+                        .listRowBackground(TuberStyle.panel)
                     }
+                } header: {
+                    Text("People")
                 } footer: {
                     if !session.isOwner { Text("Whoever started this party can add people to it.") }
                 }
@@ -54,16 +69,34 @@ struct PartyView: View {
                     } label: {
                         Label("Rides", systemImage: "car").badge(session.party.history.count)
                     }
+                    .listRowBackground(TuberStyle.panel)
                 }
                 OtherParties(parties: parties, session: session)
                 Section {
+                    NavigationLink {
+                        AppearanceView()
+                    } label: {
+                        LabeledContent {
+                            Text(appearance.theme.title)
+                        } label: {
+                            Label("Appearance", systemImage: "paintpalette")
+                        }
+                    }
+                    .listRowBackground(TuberStyle.panel)
+                }
+                Section {
                     Button(leaveTitle, role: .destructive) { isLeaving = true }.disabled(isBusy)
+                        .listRowBackground(TuberStyle.panel)
                 } footer: {
                     if isBusy { Text("Finish your ride first.") }
                 }
             }
+            .tuberList()
             .navigationTitle("Party")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         .presentationDetents([.medium, .large])
         .onAppear { name = model.name ?? "" }
@@ -113,10 +146,13 @@ private struct OtherParties: View {
                     } label: {
                         row(for: party)
                     }
+                    .listRowBackground(TuberStyle.panel)
                 }
             }
             Button("Start a party", systemImage: "plus") { isNaming = true }
+                .listRowBackground(TuberStyle.panel)
             Button("Join a party", systemImage: "qrcode.viewfinder") { isScanning = true }
+                .listRowBackground(TuberStyle.panel)
         }
         .disabled(parties.pinned != nil)
         .alert("Start a party", isPresented: $isNaming) {

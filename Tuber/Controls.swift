@@ -5,7 +5,10 @@ import UserNotifications
 /// A button for something that takes a moment and might not work.
 struct ActionButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppAppearance.self) private var appAppearance
     let title: LocalizedStringKey
+    var symbol: String?
+    var appearance = ActionAppearance.primary
     let action: () async throws -> Void
     @State private var isBusy = false
 
@@ -20,15 +23,24 @@ struct ActionButton: View {
                 await announceProblem()
             }
         } label: {
-            Text(title)
-                .opacity(isBusy ? 0 : 1)
-                .overlay { if isBusy { ProgressView() } }
-                .frame(maxWidth: .infinity)
+            Group {
+                if let symbol {
+                    Label(title, systemImage: symbol)
+                } else {
+                    Text(title)
+                }
+            }
+            .opacity(isBusy ? 0 : 1)
+            .overlay {
+                if isBusy {
+                    ProgressView().tint(appearance == .primary ? TuberStyle.cream : appAppearance.theme.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: appearance == .quiet ? 44 : nil)
+            .contentShape(.rect)
         }
         .disabled(isBusy)
-        .buttonBorderShape(.capsule)
-        .controlSize(.extraLarge)
-        .fontWeight(.semibold)
+        .modifier(appearance)
     }
 
     /// Whoever has put the phone away by now believes that it worked.
@@ -43,15 +55,46 @@ struct ActionButton: View {
     }
 }
 
+enum ActionAppearance: ViewModifier {
+    case primary, secondary, quiet
+
+    func body(content: Content) -> some View {
+        let button = content.buttonBorderShape(.capsule).controlSize(.extraLarge).fontWeight(.semibold)
+        switch self {
+        case .primary:
+            button.modifier(PrimaryButton())
+        case .secondary:
+            button.buttonStyle(.bordered)
+        case .quiet:
+            button.buttonStyle(.plain).foregroundStyle(TuberStyle.muted)
+        }
+    }
+}
+
+private struct PrimaryButton: ViewModifier {
+    @Environment(AppAppearance.self) private var appearance
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.borderedProminent)
+            .tint(appearance.theme.primary)
+            .foregroundStyle(isEnabled ? TuberStyle.cream : TuberStyle.muted)
+    }
+}
+
 /// Side by side, unless the text is too large for that.
 struct ButtonRow<Buttons: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            // Each gets half of the width, which can be a little too narrow for the longer one.
-            HStack { buttons }.lineLimit(1).minimumScaleFactor(0.7)
-            VStack { buttons }
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 8) { buttons }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons }
+                VStack(spacing: 8) { buttons }
+            }
         }
     }
 }
@@ -63,16 +106,23 @@ struct Page<Content: View, Actions: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) { content }
+            VStack(spacing: 20) { content }
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: TuberStyle.contentWidth)
                 .padding(24)
+                .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 12) { actions }.padding(24)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 12) { actions }
+                .frame(maxWidth: TuberStyle.contentWidth)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+                .background(TuberStyle.canvas)
         }
+        .background(TuberStyle.canvas.ignoresSafeArea())
     }
 }
 
@@ -93,8 +143,11 @@ struct SettingsPrompt: View {
                 }
             } icon: {
                 Image(systemName: symbol)
+                    .foregroundStyle(.tint)
             }
             .font(.subheadline)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }

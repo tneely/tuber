@@ -3,6 +3,7 @@ import TuberKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @State private var appearance = AppAppearance()
 
     var body: some View {
         @Bindable var model = model
@@ -18,6 +19,8 @@ struct RootView: View {
         } message: { problem in
             Text((problem as? any LocalizedError)?.recoverySuggestion ?? "")
         }
+        .environment(appearance)
+        .tint(appearance.theme.accent)
     }
 }
 
@@ -40,6 +43,7 @@ extension AppModel {
 
 private struct PartyScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppAppearance.self) private var appearance
     let parties: Parties
     @State private var isShowingParties = false
 
@@ -57,7 +61,7 @@ private struct PartyScreen: View {
         .id(session.id)
         .sheet(isPresented: $isShowingParties) {
             // Passed on explicitly, because the sheet outlives this view when the last party ends.
-            PartyView(parties: parties).environment(model)
+            PartyView(parties: parties).environment(model).environment(appearance)
         }
     }
 }
@@ -73,26 +77,52 @@ private struct UnavailableView: View {
             Text(error.recoverySuggestion ?? "")
         } actions: {
             ActionButton(title: "Try again") { await model.start() }
-                .buttonStyle(.borderedProminent)
-                .fixedSize()
+                .frame(maxWidth: 220)
         }
+        .background(TuberStyle.canvas.ignoresSafeArea())
     }
 }
 
 /// The car waits for whoever is new to give their name, and drives while Tuber is busy.
 private struct SplashView: View {
+    @Environment(AppAppearance.self) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What Tuber is doing, or `nil` if it is waiting for a name.
     let activity: LocalizedStringKey?
 
     var body: some View {
-        Page {
-            TuberCar(isDriving: activity != nil).frame(width: 200)
-            Text("Tuber").font(.largeTitle.bold())
-            Text(activity ?? "Rides from your favorite people").foregroundStyle(.secondary).contentTransition(.opacity)
-        } actions: {
-            if activity == nil { NameForm() }
+        ScrollView {
+            VStack(spacing: 24) {
+                identity
+                if activity == nil { NameForm() }
+            }
+            .frame(maxWidth: TuberStyle.contentWidth)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .animation(.smooth, value: activity)
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .background(TuberStyle.canvas.ignoresSafeArea())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: activity)
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            TuberCar(isDriving: activity != nil).frame(width: 164)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Tuber")
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .accessibilityAddTraits(.isHeader)
+                Text(activity ?? "Rides from your favorite people")
+                    .font(.title3)
+                    .contentTransition(.opacity)
+            }
+        }
+        .foregroundStyle(TuberStyle.cream)
+        .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.theme.primary, in: .rect(cornerRadius: 24))
     }
 }
 
@@ -103,15 +133,15 @@ private struct NameForm: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        TextField("Your first name", text: $name)
-            .textContentType(.givenName)
-            .submitLabel(.done)
-            .multilineTextAlignment(.center)
-            .font(.title2)
-            .padding()
-            .glassEffect()
-        ActionButton(title: "Continue") { await model.enter(as: trimmedName) }
-            .buttonStyle(.borderedProminent)
-            .disabled(trimmedName.isEmpty)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your first name").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+            TextField("Your first name", text: $name, prompt: Text(verbatim: ""))
+                .textContentType(.givenName)
+                .submitLabel(.done)
+                .tuberField()
+            ActionButton(title: "Continue", symbol: "arrow.right") { await model.enter(as: trimmedName) }
+                .disabled(trimmedName.isEmpty)
+                .padding(.top, 4)
+        }
     }
 }

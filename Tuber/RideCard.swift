@@ -5,6 +5,7 @@ import TuberKit
 /// What's going on, and what to do about it.
 struct RideCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let session: PartySession
     let hearsAlerts: Bool
     @State private var note = ""
@@ -24,24 +25,20 @@ struct RideCard: View {
             case .driving(let ride, let rider): driving(ride, rider: rider)
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .glassEffect(in: .rect(cornerRadius: 32))
-        .animation(.snappy, value: session.phase)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(reduceMotion ? nil : .snappy, value: session.phase)
         .sensoryFeedback(.success, trigger: session.phase.ride?.hasArrived) { $1 == true }
         // One thing at a time, or tapping fast could promise two people a ride.
         .disabled(session.isChangingRide)
     }
 
     @ViewBuilder private var start: some View {
-        TextField("Add a note", text: $note)
+        TextField("Add a note", text: $note, prompt: Text("Add a note (optional)").foregroundStyle(TuberStyle.muted))
             .submitLabel(.done)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(.fill.tertiary, in: .capsule)
+            .tuberField()
         ButtonRow {
-            startButton("Offer a ride", .offer).buttonStyle(.bordered)
-            startButton("Request a ride", .request).buttonStyle(.borderedProminent)
+            startButton("Offer a ride", .offer, appearance: .secondary)
+            startButton("Request a ride", .request, appearance: .primary)
         }
     }
 
@@ -53,7 +50,7 @@ struct RideCard: View {
             TravelTime(who: asker, from: isRequest ? here : there, to: isRequest ? there : here)
         }
         ButtonRow {
-            backOutButton(isRequest ? "Can’t" : "No thanks", ride).buttonStyle(.bordered)
+            backOutButton(isRequest ? "Can’t" : "No thanks", ride)
             button(isRequest ? "Accept" : "Yes, please", .accept, ride)
         }
     }
@@ -67,13 +64,13 @@ struct RideCard: View {
             Headline(title: everyone.isEmpty ? "Nobody’s left to ask" : refusal) {
                 if isRequest { Text("You’ll have to find another way this time.") }
             }
-            backOutButton("OK", ride).buttonStyle(.borderedProminent)
+            backOutButton("OK", ride, appearance: .primary)
         } else {
             let names = undecided.formatted(.list(type: .and))
             Headline(title: isRequest ? "Asking \(names)…" : "Offering \(names) a ride…", note: ride.note) {
                 Text(hearsAlerts ? "You’ll get an alert when someone answers." : "Keep Tuber open to see who answers.")
             }
-            backOutButton("Never mind", ride).buttonStyle(.bordered)
+            backOutButton("Never mind", ride)
         }
     }
 
@@ -85,7 +82,7 @@ struct RideCard: View {
             if let car { LastSeen(position: car) }
         }
         ButtonRow {
-            backOutButton("Cancel ride", ride).buttonStyle(.bordered)
+            backOutButton("Cancel ride", ride)
             button("I’m in the car", .pickUp, ride)
         }
     }
@@ -98,25 +95,26 @@ struct RideCard: View {
             if let pickup { LastSeen(position: pickup) }
         }
         ButtonRow {
-            ActionButton(title: "Directions") { pickup?.openDirections(to: name) }.buttonStyle(.bordered).disabled(pickup == nil)
+            ActionButton(title: "Directions", appearance: .secondary) { pickup?.openDirections(to: name) }
+                .disabled(pickup == nil)
             if ride.hasArrived { button("Picked up", .pickUp, ride) } else { button("I’m here", .arrive, ride) }
         }
-        backOutButton("I can’t make it", ride).buttonStyle(.plain).foregroundStyle(.secondary)
+        backOutButton("I can’t make it", ride, appearance: .quiet)
     }
 
-    private func startButton(_ title: LocalizedStringKey, _ kind: Ride.Kind) -> some View {
-        ActionButton(title: title) {
+    private func startButton(_ title: LocalizedStringKey, _ kind: Ride.Kind, appearance: ActionAppearance) -> some View {
+        ActionButton(title: title, appearance: appearance) {
             try await session.ask(kind, note: note)
             note = ""
         }
     }
 
     private func button(_ title: LocalizedStringKey, _ action: Ride.Action, _ ride: Ride) -> some View {
-        ActionButton(title: title) { try await session.take(action, on: ride) }.buttonStyle(.borderedProminent)
+        ActionButton(title: title) { try await session.take(action, on: ride) }
     }
 
-    private func backOutButton(_ title: LocalizedStringKey, _ ride: Ride) -> some View {
-        ActionButton(title: title) { try await session.backOut(of: ride) }
+    private func backOutButton(_ title: LocalizedStringKey, _ ride: Ride, appearance: ActionAppearance = .secondary) -> some View {
+        ActionButton(title: title, appearance: appearance) { try await session.backOut(of: ride) }
     }
 }
 
@@ -126,10 +124,12 @@ private struct Headline<Detail: View>: View {
     @ViewBuilder let detail: Detail
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.title2.bold())
-            if let note { Text("“\(note)”").padding(.vertical, 2) }
-            detail.foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+            if let note { Text("“\(note)”") }
+            detail.font(.subheadline).foregroundStyle(TuberStyle.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -3,21 +3,52 @@ import SwiftUI
 
 /// The camera, looking for someone's invitation.
 struct ScannerView: View {
+    @Environment(\.dismiss) private var dismiss
     let onScan: (URL) -> Void
     @State private var isAllowed: Bool?
 
     var body: some View {
-        ZStack {
-            switch isAllowed {
-            case true?: CameraView(onScan: onScan)
-            case false?: SettingsPrompt(title: "Tuber can’t use the camera", symbol: "camera")
-            case nil: ProgressView()
+        NavigationStack {
+            Group {
+                switch isAllowed {
+                case true?: camera
+                case false?:
+                    SettingsPrompt(title: "Tuber can’t use the camera", symbol: "camera")
+                        .padding(24)
+                case nil: ProgressView("Opening camera…")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(TuberStyle.canvas.ignoresSafeArea())
+            .navigationTitle("Scan an invitation")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
         .presentationDragIndicator(.visible)
         .task { isAllowed = await AVCaptureDevice.requestAccess(for: .video) }
+    }
+
+    private var camera: some View {
+        CameraView(onScan: onScan)
+            .overlay {
+                RoundedRectangle(cornerRadius: 24)
+                    .strokeBorder(.white, lineWidth: 2)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 232)
+                    .padding(24)
+                    .shadow(radius: 2, y: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Text("Point the camera at their Tuber code.")
+                    .multilineTextAlignment(.center)
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+                    .background(TuberStyle.canvas)
+            }
     }
 }
 

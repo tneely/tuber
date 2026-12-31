@@ -13,26 +13,36 @@ struct LinkView: View {
 
     var body: some View {
         Page {
-            Text("Link your phones").font(.largeTitle.bold())
-            InvitationCode(session: session).padding(.vertical)
-            Text(isOnlyParty ? "Have them scan this code,\nor scan the one on their phone." : "Have them scan this code.")
-                .foregroundStyle(.secondary)
+            Text("Link your phones")
+                .font(TuberStyle.title)
+                .accessibilityAddTraits(.isHeader)
+            InvitationCode(
+                session: session,
+                instruction: isOnlyParty ? "Have them scan this code, or scan the one on their phone." : "Have them scan this code."
+            )
         } actions: {
-            if let trouble = session.trouble { Label(trouble.localizedDescription, systemImage: "icloud.slash").font(.subheadline) }
+            if let trouble = session.trouble {
+                Label(trouble.localizedDescription, systemImage: "icloud.slash")
+                    .font(.subheadline)
+                    .foregroundStyle(TuberStyle.muted)
+            }
             if isOnlyParty {
                 Button {
                     isScanning = true
                 } label: {
                     Label("Scan their code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.extraLarge)
-                .fontWeight(.semibold)
+                .modifier(ActionAppearance.primary)
             }
         }
-        .overlay(alignment: .topLeading) {
-            PartyButton(title: session.title, action: showParties).padding()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            PartyButton(title: session.title, action: showParties)
+                .buttonStyle(.bordered)
+                .frame(maxWidth: TuberStyle.contentWidth, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(TuberStyle.canvas)
         }
         .sheet(isPresented: $isScanning) {
             ScannerView { url in
@@ -47,25 +57,44 @@ struct LinkView: View {
 
 /// A QR code that lets people into the party.
 struct InvitationCode: View {
+    @Environment(AppAppearance.self) private var appearance
     let session: PartySession
+    var instruction: LocalizedStringKey = "Have them scan this code."
     @State private var link: URL?
     @State private var hasFailed = false
 
     var body: some View {
-        ZStack {
-            if let link {
-                Image(uiImage: .qrCode(for: link)).interpolation(.none).resizable().accessibilityLabel("QR code")
-            } else if hasFailed {
-                ActionButton(title: "Try again", action: load)
-            } else {
-                ProgressView()
-            }
+        VStack(spacing: 20) {
+            Text(instruction)
+                .foregroundStyle(TuberStyle.muted)
+                .multilineTextAlignment(.center)
+            code
         }
-        .frame(width: 240, height: 240)
-        .padding(20)
-        .background(.white, in: .rect(cornerRadius: 32))
-        .environment(\.colorScheme, .light)
         .task { hasFailed = (try? await load()) == nil }
+    }
+
+    private var code: some View {
+        Color.white
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { codeContent }
+            .frame(maxWidth: 228)
+            .padding(20)
+            .background(.white, in: .rect(cornerRadius: 24))
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(appearance.theme.primary, lineWidth: 3) }
+            .environment(\.colorScheme, .light)
+    }
+
+    @ViewBuilder private var codeContent: some View {
+        if let link {
+            Image(uiImage: .qrCode(for: link))
+                .interpolation(.none)
+                .resizable()
+                .accessibilityLabel("Invitation QR code")
+        } else if hasFailed {
+            ActionButton(title: "Try again", action: load)
+        } else {
+            ProgressView("Loading code…")
+        }
     }
 
     private func load() async throws {

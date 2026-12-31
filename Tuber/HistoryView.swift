@@ -12,15 +12,15 @@ struct HistoryView: View {
             let trips = party.history
             if let typicalPickupTime = party.typicalPickupTime {
                 Section {
-                    HStack {
-                        Figure(value: trips.count.formatted(), label: trips.count == 1 ? "ride" : "rides")
-                        Figure(value: typicalPickupTime.inMinutes, label: "typical pickup")
-                    }
+                    HistorySummary(count: trips.count, time: typicalPickupTime)
+                        .listRowBackground(TuberStyle.panel)
                 }
                 Section("People") {
                     let tallies = party.tallies
                     let most = tallies.map(\.given).max() ?? 0
-                    ForEach(tallies) { TallyRow(tally: $0, most: most) }
+                    ForEach(tallies) {
+                        TallyRow(tally: $0, most: most).listRowBackground(TuberStyle.panel)
+                    }
                 }
                 Section("History") {
                     ForEach(trips) { trip in
@@ -30,18 +30,44 @@ struct HistoryView: View {
                             Text("\(party.name(of: trip.driver)) picked up \(party.name(of: trip.rider))")
                             Text(trip.pickedUpAt.formatted(date: .abbreviated, time: .shortened))
                         }
+                        .listRowBackground(TuberStyle.panel)
                     }
                 }
             }
         }
+        .tuberList()
         .monospacedDigit()
         .overlay {
             if party.history.isEmpty {
-                ContentUnavailableView("No rides yet", systemImage: "car", description: Text("Every pickup ends up here."))
+                ContentUnavailableView {
+                    VStack(spacing: 12) {
+                        TuberCar().frame(width: 82).foregroundStyle(.tint)
+                        Text("No rides yet").font(TuberStyle.title)
+                    }
+                } description: {
+                    Text("Every pickup ends up here.").foregroundStyle(TuberStyle.muted)
+                }
             }
         }
         .navigationTitle("Rides")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct HistorySummary: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let count: Int
+    let time: TimeInterval
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        layout {
+            Figure(value: count.formatted(), label: count == 1 ? "ride" : "rides")
+            Figure(value: time.inMinutes, label: "typical pickup")
+        }
+        .padding(.vertical, 8)
     }
 }
 
@@ -51,8 +77,8 @@ private struct Figure: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            Text(value).font(.title.bold())
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(value).font(TuberStyle.title).foregroundStyle(.tint)
+            Text(label).font(.subheadline).foregroundStyle(TuberStyle.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -68,7 +94,7 @@ private struct TallyRow: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(tally.member.name, value: "\(tally.given) given · \(tally.taken) taken")
             Capsule()
-                .fill(.fill.tertiary)
+                .fill(TuberStyle.field)
                 .overlay {
                     GeometryReader { track in
                         Capsule().fill(.tint).frame(width: track.size.width * Double(tally.given) / Double(max(most, 1)))

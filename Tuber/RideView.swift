@@ -8,39 +8,74 @@ struct RideView: View {
     let parties: Parties
     let showParties: () -> Void
     @State private var alerts = AlertPermission()
+    @State private var controlsHeight: CGFloat?
 
     var body: some View {
-        RideMap(session: session)
-            .overlay(alignment: .topLeading) {
-                // Leaves room for the map's own button.
-                PartyButton(title: session.title, action: showParties).padding().padding(.trailing, 56)
-            }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 12) {
-                    warnings
-                    ForEach(parties.asking) { OtherPartyNotice(session: $0) }
-                    RideCard(session: session, hearsAlerts: !alerts.isDenied)
+        GeometryReader { available in
+            RideMap(session: session)
+                .overlay(alignment: .topLeading) {
+                    // Reserves the other side for the map's recenter button.
+                    PartyButton(title: session.title, action: showParties)
+                        .buttonStyle(.glass)
+                        .tint(.primary)
+                        .padding()
+                        .padding(.trailing, 56)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    ridePanel(maxHeight: available.size.height * 0.72)
+                }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            // One question at a time.
+            await alerts.request()
+            model.location.start()
+        }
+    }
+
+    private func ridePanel(maxHeight: CGFloat) -> some View {
+        ScrollView {
+            controls
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .frame(height: min(controlsHeight ?? maxHeight, maxHeight))
+        .frame(maxWidth: TuberStyle.contentWidth)
+        .background(TuberStyle.panel)
+        .clipShape(.rect(cornerRadius: 24))
+        .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var controls: some View {
+        let otherAsks = parties.asking
+        let hasWarnings = session.trouble != nil || alerts.isDenied || model.location.isDenied
+        return VStack(alignment: .leading, spacing: 16) {
+            if hasWarnings || !otherAsks.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    warnings
+                    ForEach(otherAsks) { OtherPartyNotice(session: $0) }
+                }
+                Divider()
             }
-            .task(id: scenePhase) {
-                guard scenePhase == .active else { return }
-                // One question at a time.
-                await alerts.request()
-                model.location.start()
-            }
+            RideCard(session: session, hearsAlerts: !alerts.isDenied)
+        }
+        .padding(18)
     }
 
     @ViewBuilder private var warnings: some View {
         if let trouble = session.trouble {
-            Notice { Label(trouble.localizedDescription, systemImage: "icloud.slash").font(.subheadline) }
+            Label(trouble.localizedDescription, systemImage: "icloud.slash")
+                .font(.subheadline)
+                .foregroundStyle(TuberStyle.muted)
         }
         if alerts.isDenied {
-            Notice { SettingsPrompt(title: "You won’t hear when someone needs a ride or is on the way", symbol: "bell.slash") }
+            SettingsPrompt(title: "You won’t hear when someone needs a ride or is on the way", symbol: "bell.slash")
         }
         if model.location.isDenied {
-            Notice { SettingsPrompt(title: "Nobody can see where to find you", symbol: "location.slash") }
+            SettingsPrompt(title: "Nobody can see where to find you", symbol: "location.slash")
         }
     }
 }
@@ -54,12 +89,11 @@ struct PartyButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(title).fontWeight(.semibold).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.caption.bold()).accessibilityHidden(true)
             }
+            .frame(minHeight: 32)
         }
-        .buttonStyle(.glass)
         .controlSize(.large)
-        .tint(.primary)
         .accessibilityHint("Shows your parties")
     }
 }
@@ -73,29 +107,18 @@ private struct OtherPartyNotice: View {
         Button {
             model.show(session.id)
         } label: {
-            Notice {
-                HStack {
-                    VStack(alignment: .leading) {
-                        if let ask = session.phase.asks.first { Text(session.party.question(ask)).fontWeight(.medium) }
-                        Text(session.title).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.tint)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let ask = session.phase.asks.first { Text(session.party.question(ask)).fontWeight(.semibold) }
+                    Text(session.title).foregroundStyle(TuberStyle.muted)
                 }
-                .font(.subheadline)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").foregroundStyle(.tint).accessibilityHidden(true)
             }
+            .font(.subheadline)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-}
-
-private struct Notice<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .glassEffect(in: .rect(cornerRadius: 24))
     }
 }

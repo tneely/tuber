@@ -6,11 +6,13 @@ import TuberKit
 struct RideMap: View {
     private struct Pin: Identifiable {
         let id: MemberID
-        let symbol: String
+        let isDriver: Bool
         let position: Position
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(AppAppearance.self) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let session: PartySession
     /// Not the user's location: MapKit would keep following it, and take the card's next change of height for someone moving the map.
     @State private var camera = MapCameraPosition.automatic
@@ -18,18 +20,26 @@ struct RideMap: View {
     var body: some View {
         Map(position: $camera) {
             UserAnnotation()
+            let primary = appearance.theme.primary
             ForEach(pins) { pin in
                 Annotation(session.party.name(of: pin.id), coordinate: pin.position.coordinate) {
-                    Image(systemName: pin.symbol)
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(.tint, in: .circle)
-                        .overlay { Circle().stroke(.white, lineWidth: 3) }
-                        .shadow(radius: 4)
+                    Group {
+                        if pin.isDriver {
+                            TuberCar().frame(width: 27).foregroundStyle(TuberStyle.cream)
+                        } else {
+                            Image(systemName: "figure.wave")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(primary)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .background(pin.isDriver ? primary : TuberStyle.cream, in: .circle)
+                    .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
+                    .shadow(color: .black.opacity(0.24), radius: 4, y: 2)
                 }
             }
         }
+        .mapStyle(.standard(emphasis: .muted))
         .mapControlVisibility(.hidden)
         .overlay(alignment: .topTrailing) {
             if camera.positionedByUser {
@@ -47,13 +57,13 @@ struct RideMap: View {
     }
 
     private var pins: [Pin] {
-        let people: [(MemberID, String, Ride)] = switch session.phase {
-        case .free(let asks), .waiting(_, let asks): asks.map { ($0.asker, $0.kind == .request ? "figure.wave" : "car.fill", $0) }
-        case .riding(let ride, let driver): [(driver, "car.fill", ride)]
-        case .driving(let ride, let rider): [(rider, "figure.wave", ride)]
+        let people: [(MemberID, Bool, Ride)] = switch session.phase {
+        case .free(let asks), .waiting(_, let asks): asks.map { ($0.asker, $0.kind == .offer, $0) }
+        case .riding(let ride, let driver): [(driver, true, ride)]
+        case .driving(let ride, let rider): [(rider, false, ride)]
         }
-        return people.compactMap { member, symbol, ride in
-            session.party.position(of: member, during: ride).map { Pin(id: member, symbol: symbol, position: $0) }
+        return people.compactMap { member, isDriver, ride in
+            session.party.position(of: member, during: ride).map { Pin(id: member, isDriver: isDriver, position: $0) }
         }
     }
 
@@ -67,6 +77,6 @@ struct RideMap: View {
         let bounds = points.reduce(MKMapRect.null) { $0.union($1) }
         let block = 200 * MKMapPointsPerMeterAtLatitude(positions[0].latitude)
         let margin = max(bounds.width, bounds.height) / 4 + block
-        withAnimation { camera = .rect(bounds.insetBy(dx: -margin, dy: -margin)) }
+        withAnimation(reduceMotion ? nil : .default) { camera = .rect(bounds.insetBy(dx: -margin, dy: -margin)) }
     }
 }

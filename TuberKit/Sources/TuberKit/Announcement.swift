@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a member's phone says when a ride changes.
+/// What a member's phone says when something changes.
 public struct Announcement: Sendable {
     public enum Urgency: Comparable, Sendable {
         /// Good to know.
@@ -28,15 +28,37 @@ struct News {
     let now: Date
     let parties: [PartyID: Party]
 
-    private typealias Item = (id: PartyID, party: Party, ride: Ride)
+    private enum Event {
+        case ride(Ride)
+        case payment(Payment)
+        case favor(Favor)
+
+        var date: Date {
+            switch self {
+            case .ride(let ride): ride.changedAt
+            case .payment(let payment): payment.paidAt
+            case .favor(let favor): favor.changedAt
+            }
+        }
+    }
+
+    private typealias Message = (title: String, body: String, urgency: Announcement.Urgency)
+    private typealias Item = (id: PartyID, party: Party, event: Event)
+    private typealias Ask = (id: PartyID, party: Party, ride: Ride)
+
+    private let nothingToDo = "There’s nothing you need to do."
 
     /// What this member most needs to hear.
     var headline: Announcement? {
-        let items: [Item] = parties.flatMap { id, party in party.rides.values.map { (id, party, $0) } }
-        let latest = items.sorted { $0.ride.changedAt > $1.ride.changedAt }
-        let recent = latest.prefix { $0.ride.changedAt > latest[0].ride.changedAt - 60 }
+        let items: [Item] = parties.flatMap { id, party in
+            let rides = party.rides.values.map(Event.ride)
+            let deals = party.payments.values.map(Event.payment) + party.favors.values.map(Event.favor)
+            return (rides + deals).map { (id, party, $0) }
+        }
+        let latest = items.sorted { $0.event.date > $1.event.date }
+        let recent = latest.prefix { $0.event.date > latest[0].event.date - 60 }
         // A request that is still open is urgent, so it beats news that asks nothing of anyone.
-        let requests = openAsks.filter { $0.ride.kind == .request }
+        let requests: [Item] = openAsks.filter { $0.ride.kind == .request }.map { ($0.id, $0.party, .ride($0.ride)) }
         return (recent + requests).map(announcement).max { $0.urgency < $1.urgency }
     }
 
@@ -46,20 +68,43 @@ struct News {
     }
 
     /// What this member could answer right now, oldest first.
-    private var openAsks: [Item] {
+    private var openAsks: [Ask] {
         guard commitment == nil else { return [] }
-        let asks: [Item] = parties.flatMap { id, party in party.phase(for: me, at: now).asks.map { (id, party, $0) } }
+        let asks: [Ask] = parties.flatMap { id, party in party.phase(for: me, at: now).asks.map { (id, party, $0) } }
         return asks.sorted { $0.ride.requestedAt < $1.ride.requestedAt }
     }
 
     private func announcement(of item: Item) -> Announcement {
-        let (title, body, urgency) = message(about: item.ride, in: item.party)
+        let (title, body, urgency) = switch item.event {
+        case .ride(let ride): message(about: ride, in: item.party)
+        case .payment(let payment): message(about: payment, in: item.party)
+        case .favor(let favor): message(about: favor, in: item.party)
+        }
         let partyTitle = parties.count > 1 ? item.party.title(for: me) : nil
         return Announcement(title: title, body: body, urgency: urgency, party: item.id, partyTitle: partyTitle)
     }
 
-    private func message(about ride: Ride, in party: Party) -> (title: String, body: String, urgency: Announcement.Urgency) {
-        let nothingToDo = "There’s nothing you need to do."
+    private func message(about payment: Payment, in party: Party) -> Message {
+        let amount = party.currency.describe(payment.amount)
+        let rider = party.name(of: payment.rider)
+        guard me == payment.driver else { return ("\(rider) paid \(party.name(of: payment.driver)) \(amount)", nothingToDo, .low) }
+        return ("\(rider) paid you \(amount)", "You have \(party.currency.describe(party.balance(of: me))) now.", .medium)
+    }
+
+    /// What the favor is stays between the two people it is about.
+    private func message(about favor: Favor, in party: Party) -> Message {
+        let (asker, helper) = (party.name(of: favor.asker), party.name(of: favor.helper))
+        let price = party.currency.describe(favor.price)
+        switch (favor.status, me) {
+        case (.asked, favor.helper): return ("\(asker) is cashing in \(price)", "“\(favor.text)”", .medium)
+        case (.promised, favor.asker): return ("It’s a deal", "\(helper) promised you “\(favor.text)”.", .medium)
+        case (.declined, favor.asker): return ("\(helper) can’t do “\(favor.text)”", "You have your \(price) back.", .medium)
+        case (.withdrawn, favor.helper): return ("\(asker) no longer needs “\(favor.text)”", nothingToDo, .low)
+        default: return ("\(asker) asked \(helper) for a favor", nothingToDo, .low)
+        }
+    }
+
+    private func message(about ride: Ride, in party: Party) -> Message {
         let isRequest = ride.kind == .request
         let asker = party.name(of: ride.asker)
         switch ride.status {

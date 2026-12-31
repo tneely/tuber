@@ -1,7 +1,7 @@
 import TuberKit
 import UserNotifications
 
-/// Runs when iCloud reports a ride change, even if Tuber isn't, and fills in who and what.
+/// Runs when iCloud reports a change, even if Tuber isn't, and fills in who and what.
 final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(
         _ request: UNNotificationRequest, withContentHandler deliver: @escaping (UNNotificationContent) -> Void

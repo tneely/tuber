@@ -1,7 +1,7 @@
 import CloudKit
 
 /// Something the members of a party share.
-protocol PartyRecord: Codable {
+protocol PartyRecord: Codable, SendableMetatype {
     static var recordType: CKRecord.RecordType { get }
     /// Tells it apart from the party's other records of the same type.
     var key: String { get }
@@ -28,11 +28,31 @@ extension Trip: PartyRecord {
     var key: String { id.uuidString }
 }
 
+extension Payment: PartyRecord {
+    static let recordType = "Payment"
+    /// One per ride, so nobody can pay for it twice.
+    var key: String { trip.uuidString }
+}
+
+extension Favor: PartyRecord {
+    static let recordType = "Favor"
+    var key: String { id.uuidString }
+}
+
 extension PartyName: PartyRecord {
     static let recordType = "Party"
     static let key = "name"
     var key: String { Self.key }
 }
+
+extension Currency: PartyRecord {
+    static let recordType = "Party"
+    static let key = "currency"
+    var key: String { Self.key }
+}
+
+/// What iCloud alerts everyone else about.
+let announcedRecords: [any PartyRecord.Type] = [Ride.self, Payment.self, Favor.self]
 
 extension PartyRecord {
     static func recordName(for key: String) -> String {
@@ -79,5 +99,8 @@ extension Party {
         rides = shared(by: \.asker)
         positions = shared(by: \.member)
         trips = shared(by: \.id)
+        payments = shared(by: \.trip)
+        favors = shared(by: \.id)
+        customCurrency = shared(by: \Currency.key)[Currency.key]
     }
 }

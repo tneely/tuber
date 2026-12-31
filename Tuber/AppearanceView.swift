@@ -43,7 +43,7 @@ struct AppearanceView: View {
             HStack(spacing: 14) {
                 TuberCar()
                     .frame(width: 34)
-                    .foregroundStyle(TuberStyle.cream)
+                    .foregroundStyle(TuberStyle.onPrimary)
                     .frame(width: 46, height: 46)
                     .background(theme.primary, in: .rect(cornerRadius: 10))
                 Text(theme.title)

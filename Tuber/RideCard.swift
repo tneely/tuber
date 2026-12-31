@@ -118,7 +118,7 @@ struct RideCard: View {
     }
 }
 
-private struct Headline<Detail: View>: View {
+struct Headline<Detail: View>: View {
     let title: String
     var note: String?
     @ViewBuilder let detail: Detail

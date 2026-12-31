@@ -119,7 +119,7 @@ private struct SplashView: View {
                     .contentTransition(.opacity)
             }
         }
-        .foregroundStyle(TuberStyle.cream)
+        .foregroundStyle(TuberStyle.onPrimary)
         .padding(28)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(appearance.theme.primary, in: .rect(cornerRadius: 24))

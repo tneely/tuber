@@ -18,14 +18,14 @@ enum TuberTheme: String, CaseIterable, Identifiable {
     var iconName: String? { self == .cobalt ? nil : "AppIcon" + rawValue.capitalized }
 
     var primary: Color { TuberStyle.color(colors.primary) }
-    var accent: Color { TuberStyle.adaptive(colors.primary, colors.darkAccent) }
+    var accent: Color { TuberStyle.adaptive(colors.lightAccent, colors.darkAccent) }
 
-    private var colors: (primary: UInt32, darkAccent: UInt32) {
+    private var colors: (primary: UInt32, lightAccent: UInt32, darkAccent: UInt32) {
         switch self {
-        case .cobalt: (0x254DC2, 0xAAC0FF)
-        case .terracotta: (0xA34627, 0xFFC0A5)
-        case .pine: (0x00693E, 0xA7D8BD)
-        case .plum: (0x714781, 0xDBB9EB)
+        case .cobalt: (0x2C56D4, 0x214BB6, 0xAFC3FF)
+        case .terracotta: (0xB94729, 0x9D341E, 0xFFBAAA)
+        case .pine: (0x00693E, 0x00693E, 0x9BDABA)
+        case .plum: (0x7F43A5, 0x69358E, 0xDEBAF7)
         }
     }
 }

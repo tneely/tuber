@@ -44,6 +44,10 @@ public struct Party: Equatable, Sendable {
     var rides: [MemberID: Ride] = [:]
     var positions: [MemberID: SharedPosition] = [:]
     var trips: [Trip.ID: Trip] = [:]
+    var payments: [Trip.ID: Payment] = [:]
+    var favors: [Favor.ID: Favor] = [:]
+    /// `nil` until someone thinks of a better name.
+    var customCurrency: Currency?
 
     public func name(of member: MemberID) -> String {
         members[member]?.name ?? "Someone"

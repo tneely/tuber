@@ -38,6 +38,20 @@ struct ChaosTests {
     }
 
     @Test(arguments: 0..<40)
+    func nobodySpendsMoreThanTheyWerePaid(seed: UInt64) async throws {
+        var dice = Dice(state: seed)
+        let phones = try await world.party(of: "Taylor", "Alex", "Sam")
+        await letLoose(phones, times: 100, using: &dice) { phone, dice in
+            guard !phone.isInBackground else { return }
+            if Bool.random(using: &dice) { try? await phone.settleUp(using: &dice) } else { try? await phone.tapSomething(using: &dice) }
+        }
+        try checkAgreement(phones)
+        let party = try #require(phones[0].session?.party)
+        #expect(party.balances.allSatisfy { $0.amount >= 0 })
+        #expect(party.payments.values.allSatisfy { party.trips[$0.trip]?.rider == $0.rider && party.trips[$0.trip]?.driver == $0.driver })
+    }
+
+    @Test(arguments: 0..<40)
     func everyoneEndsUpInThePartiesTheySee(seed: UInt64) async throws {
         var dice = Dice(state: seed)
         var phones: [Phone] = []
@@ -178,6 +192,20 @@ extension Phone {
         case .driving(let ride, _) where Int.random(in: 0..<4, using: &dice) == 0: try await session?.backOut(of: ride)
         case .driving(let ride, _): try await take([.arrive, .pickUp].randomElement(using: &dice)!, on: ride)
         case nil: comeToForeground()
+        }
+    }
+
+    /// Does something about money, if there is anything to do.
+    fileprivate func settleUp(using dice: inout Dice) async throws {
+        guard let session else { return }
+        let favor = session.openFavors.randomElement(using: &dice)
+        if let trip = session.unpaidTrip {
+            try await session.pay(Int.random(in: 1...20, using: &dice), for: trip)
+        } else if let favor, Bool.random(using: &dice) {
+            let answer: Favor.Action = Bool.random(using: &dice) ? .promise : .decline
+            try await session.take(session.isAsked(for: favor) ? answer : .withdraw, on: favor)
+        } else if let helper = session.others.randomElement(using: &dice) {
+            try await session.cashIn(Int.random(in: 1...20, using: &dice), for: "Favor \(dice.next() % 3)", from: helper.id)
         }
     }
 

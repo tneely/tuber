@@ -37,7 +37,7 @@ struct LinkView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             PartyButton(title: session.title, action: showParties)
-                .buttonStyle(.bordered)
+                .modifier(SecondaryButton())
                 .frame(maxWidth: TuberStyle.contentWidth, alignment: .leading)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 8)
@@ -57,7 +57,6 @@ struct LinkView: View {
 
 /// A QR code that lets people into the party.
 struct InvitationCode: View {
-    @Environment(AppAppearance.self) private var appearance
     let session: PartySession
     var instruction: LocalizedStringKey = "Have them scan this code."
     @State private var link: URL?
@@ -80,7 +79,7 @@ struct InvitationCode: View {
             .frame(maxWidth: 228)
             .padding(20)
             .background(.white, in: .rect(cornerRadius: 24))
-            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(appearance.theme.primary, lineWidth: 3) }
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(TuberStyle.field) }
             .environment(\.colorScheme, .light)
     }
 

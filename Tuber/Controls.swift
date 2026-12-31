@@ -5,7 +5,6 @@ import UserNotifications
 /// A button for something that takes a moment and might not work.
 struct ActionButton: View {
     @Environment(AppModel.self) private var model
-    @Environment(AppAppearance.self) private var appAppearance
     let title: LocalizedStringKey
     var symbol: String?
     var appearance = ActionAppearance.primary
@@ -32,9 +31,7 @@ struct ActionButton: View {
             }
             .opacity(isBusy ? 0 : 1)
             .overlay {
-                if isBusy {
-                    ProgressView().tint(appearance == .primary ? TuberStyle.cream : appAppearance.theme.accent)
-                }
+                if isBusy { ProgressView().tint(TuberStyle.muted) }
             }
             .frame(maxWidth: .infinity, minHeight: appearance == .quiet ? 44 : nil)
             .contentShape(.rect)
@@ -64,7 +61,7 @@ enum ActionAppearance: ViewModifier {
         case .primary:
             button.modifier(PrimaryButton())
         case .secondary:
-            button.buttonStyle(.bordered)
+            button.modifier(SecondaryButton())
         case .quiet:
             button.buttonStyle(.plain).foregroundStyle(TuberStyle.muted)
         }
@@ -78,7 +75,18 @@ private struct PrimaryButton: ViewModifier {
     func body(content: Content) -> some View {
         content.buttonStyle(.borderedProminent)
             .tint(appearance.theme.primary)
-            .foregroundStyle(isEnabled ? TuberStyle.cream : TuberStyle.muted)
+            .foregroundStyle(isEnabled ? TuberStyle.onPrimary : TuberStyle.muted)
+    }
+}
+
+struct SecondaryButton: ViewModifier {
+    @Environment(AppAppearance.self) private var appearance
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.bordered)
+            .tint(TuberStyle.secondaryTint)
+            .foregroundStyle(isEnabled ? appearance.theme.accent : TuberStyle.muted)
     }
 }
 

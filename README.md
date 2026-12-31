@@ -1,7 +1,8 @@
 # Tuber 🥔
 
 Rides from your favorite people. Link your phones with a QR code, and anyone in the party can ask the others for a ride, or offer them
-one. Whoever drives sees where to go, and the person waiting watches the car approach and hears when it's there.
+one. Whoever drives sees where to go, and the person waiting watches the car approach and hears when it's there. Afterwards, they can pay
+for the ride in tubles, which buy favors.
 
 ## Setting it up
 
@@ -21,7 +22,7 @@ Then:
    `iCloud.` followed by the `APP_ID` from `Config.xcconfig`.
 4. Press Run. Then connect the other iPhone and run Tuber there as well.
 5. Enter your names, then scan the code on one phone with the other.
-6. Give the party a name, then request a ride and finish it, to try everything once.
+6. Give the party a name, request a ride and finish it, then pay for it and ask for a favor in return, to try everything once.
 
 If Tuber can't reach iCloud although the phone is online, give a new container a few minutes. After that, look for "iCloud" in
 Xcode's console, which shows what iCloud really said.
@@ -49,6 +50,9 @@ Builds from TestFlight stop working after 90 days, and builds from Xcode within 
   of them, but you can only be in one ride at a time.
 - A code works for anyone with Tuber until the party ends, so only show it to people you'd like to ride with.
 - A request or an offer goes to everyone in the party. The first one to accept gets it. An offer stands for half an hour.
+- Tubles aren't worth anything outside the party. Whoever took a ride decides what it was worth, and paying for it costs them nothing.
+  Asking for a favor does, unless the answer is no. Only the two people involved get to see what the favor is.
+- Each party has its own money, and anyone in it can change what it's called.
 - Nobody can see where you are, except during a ride: from asking, offering or accepting until one of you confirms the pickup. A ride
   that everyone forgets about ends after three hours.
 - Tuber keeps a history of who picked up whom, when, and how long that took, but not where. Everyone in the party can see it.
@@ -64,15 +68,17 @@ The contents of its records are encrypted:
 
 | Record     | One per | Holds                         | Changes                                                               |
 | ---------- | ------- | ----------------------------- | --------------------------------------------------------------------- |
-| `Party`    | Party   | Its name                      | When someone renames it                                               |
+| `Party`    | Party   | Its name, and its money's     | When someone renames either                                           |
 | `Member`   | Person  | Their name                    | When they join or fix a typo                                          |
 | `Ride`     | Person  | Their latest request or offer | Only if nobody else changed it first, so two people can't both accept |
 | `Position` | Person  | Where they are, for one ride  | Every three seconds during a ride, and erased afterwards              |
 | `Trip`     | Pickup  | Who picked up whom, and when  | Never                                                                 |
+| `Payment`  | Pickup  | What the ride was worth       | Never                                                                 |
+| `Favor`    | Favor   | Who wants what, for how much  | Once, when it's answered or withdrawn                                 |
 
 A phone asks what's new in each party every three seconds during a ride or until it is linked, and every 15 seconds while Tuber is just
 open.
-When a `Ride` changes, iCloud alerts everyone else, and `NotificationService` fills in who and what.
+When a `Ride`, a `Payment` or a `Favor` changes, iCloud alerts everyone else, and `NotificationService` fills in who and what.
 
 - `TuberKit` has the rules, the syncing and the CloudKit code.
 - `Tuber` has the screens, the location and the camera.

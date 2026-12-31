@@ -65,6 +65,12 @@ struct PartyView: View {
                 }
                 Section {
                     NavigationLink {
+                        WalletView(session: session)
+                    } label: {
+                        Label(session.party.currency.title, systemImage: session.party.currency.symbol).badge(session.balance)
+                    }
+                    .listRowBackground(TuberStyle.panel)
+                    NavigationLink {
                         HistoryView(session: session)
                     } label: {
                         Label("Rides", systemImage: "car").badge(session.party.history.count)

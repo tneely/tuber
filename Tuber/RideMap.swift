@@ -25,7 +25,7 @@ struct RideMap: View {
                 Annotation(session.party.name(of: pin.id), coordinate: pin.position.coordinate) {
                     Group {
                         if pin.isDriver {
-                            TuberCar().frame(width: 27).foregroundStyle(TuberStyle.cream)
+                            TuberCar().frame(width: 27).foregroundStyle(TuberStyle.onPrimary)
                         } else {
                             Image(systemName: "figure.wave")
                                 .font(.body.weight(.semibold))
@@ -33,8 +33,8 @@ struct RideMap: View {
                         }
                     }
                     .frame(width: 44, height: 44)
-                    .background(pin.isDriver ? primary : TuberStyle.cream, in: .circle)
-                    .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
+                    .background(pin.isDriver ? primary : TuberStyle.onPrimary, in: .circle)
+                    .overlay { Circle().strokeBorder(TuberStyle.onPrimary, lineWidth: 2) }
                     .shadow(color: .black.opacity(0.24), radius: 4, y: 2)
                 }
             }

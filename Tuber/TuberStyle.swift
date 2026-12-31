@@ -2,11 +2,12 @@ import SwiftUI
 import UIKit
 
 enum TuberStyle {
-    static let cream = color(0xFFF0C9)
-    static let canvas = adaptive(0xFAF6EB, 0x111729)
-    static let panel = adaptive(0xFFFDF5, 0x1C2540)
-    static let field = adaptive(0xF1EBDD, 0x2B3654)
-    static let muted = adaptive(0x505B70, 0xBBC7E6)
+    static let onPrimary = color(0xF8FAFF)
+    static let canvas = adaptive(0xF4F5F7, 0x15181E)
+    static let panel = adaptive(0xFFFFFF, 0x1F242C)
+    static let field = adaptive(0xE9EDF2, 0x292F39)
+    static let muted = adaptive(0x4C5766, 0xB5BFCE)
+    static let secondaryTint = adaptive(0x98A4B6, 0x748199)
 
     static let contentWidth: CGFloat = 440
     static let title = Font.system(.title, design: .rounded, weight: .bold)

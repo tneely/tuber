@@ -60,6 +60,7 @@ struct RideView: View {
                 }
                 Divider()
             }
+            WalletCard(session: session)
             RideCard(session: session, hearsAlerts: !alerts.isDenied)
         }
         .padding(18)

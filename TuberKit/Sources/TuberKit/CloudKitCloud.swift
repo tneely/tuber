@@ -28,10 +28,7 @@ public struct CloudKitCloud: PartyCloud {
     public func createZone(named name: String) async throws(CloudError) -> any PartyZone {
         let database = container.privateCloudDatabase
         let saved = try await database.request { try await $0.save(CKRecordZone(zoneName: name)) }
-        let zone = CloudKitZone(database: database, id: saved.zoneID)
-        // A new container learns what a ride is from the first one it saves, and may refuse to watch for any before that.
-        try await zone.save([Ride.emptyRecord(for: me().rawValue, in: zone.id)], policy: .changedKeys)
-        return zone
+        return CloudKitZone(database: database, id: saved.zoneID)
     }
 
     public func join(_ invitation: URL) async throws(CloudError) -> any PartyZone {
@@ -115,10 +112,7 @@ struct CloudKitZone: PartyZone {
 
     func save(_ records: [CKRecord], policy: CKModifyRecordsOperation.RecordSavePolicy) async throws(CloudError) {
         try await database.request { database in
-            let results = try await database.modifyRecords(saving: records, deleting: [], savePolicy: policy).saveResults
-            let failures = results.compactMapValues { if case .failure(let error) = $0 { error } else { nil } }
-            // As a single error, so that `CloudError` can tell the cause from its consequences.
-            if !failures.isEmpty { throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: failures]) }
+            try await database.modifyRecords(saving: records, deleting: [], savePolicy: policy).saveResults.check()
         }
     }
 
@@ -159,22 +153,50 @@ struct CloudKitZone: PartyZone {
     }
 
     func subscribe() async throws(CloudError) {
+        do throws(CloudError) {
+            try await watch()
+        } catch {
+            guard case .unavailable = error else { throw error }
+            // A container learns what a ride is from the first one it saves, and may refuse to watch for any before that.
+            let known = Set(try await records().map(\.recordType))
+            let unknown = announcedRecords.filter { !known.contains($0.recordType) }
+            guard !unknown.isEmpty else { throw error }
+            try await save(unknown.map { $0.emptyRecord(for: "blank", in: id) }, policy: .changedKeys)
+            try await watch()
+        }
+    }
+
+    private func watch() async throws(CloudError) {
+        let subscriptions = announcedRecords.map(subscription)
+        try await database.request { try await $0.modifySubscriptions(saving: subscriptions, deleting: []).saveResults.check() }
+    }
+
+    private func subscription(to type: any PartyRecord.Type) -> CKDatabaseSubscription {
         // One covers every party in the same database, and an ID has to be unique across both databases.
-        let subscription = CKDatabaseSubscription(subscriptionID: isOwner ? "own-rides" : "shared-rides")
-        subscription.recordType = Ride.recordType
+        let id = "\(isOwner ? "own" : "shared")-\(type.recordType.lowercased())s"
+        let subscription = CKDatabaseSubscription(subscriptionID: id)
+        subscription.recordType = type.recordType
         let info = CKSubscription.NotificationInfo()
         // The notification service extension replaces this with who and what. It shows as is if iCloud is out of reach.
         info.title = "Tuber"
-        info.alertBody = "There’s news about a ride."
+        info.alertBody = "There’s news from your party."
         info.soundName = "default"
         info.shouldSendMutableContent = true
         subscription.notificationInfo = info
-        _ = try await database.request { try await $0.save(subscription) }
+        return subscription
     }
 
     func leave() async throws(CloudError) {
         guard isOwner else { return try await delete(recordsNamed: [CKRecordNameZoneWideShare]) }
         _ = try await database.request { try await $0.deleteRecordZone(withID: id) }
+    }
+}
+
+extension Dictionary {
+    /// Throws what went wrong as a single error, so that `CloudError` can tell the cause from its consequences.
+    fileprivate func check<Saved>() throws where Value == Result<Saved, any Error> {
+        let failures = compactMapValues { if case .failure(let error) = $0 { error } else { nil } }
+        if !failures.isEmpty { throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: failures]) }
     }
 }
 

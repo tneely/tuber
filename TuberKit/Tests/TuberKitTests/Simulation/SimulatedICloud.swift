@@ -108,7 +108,7 @@ final class SimulatedICloud {
     }
 
     private func alert(about record: CKRecord, in id: CKRecordZone.ID, exceptFor member: MemberID) {
-        guard record.recordType == Ride.recordType, let zone = zones[id] else { return }
+        guard announcedRecords.contains(where: { $0.recordType == record.recordType }), let zone = zones[id] else { return }
         let others = zone.everyone.subtracting([member])
         pendingAlerts.formUnion(others.filter { subscriptions.contains(Subscription(member: $0, isOwner: $0 == zone.owner)) })
     }

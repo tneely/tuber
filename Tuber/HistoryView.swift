@@ -4,6 +4,7 @@ import TuberKit
 /// Who has given whom rides, and how long the pickups took.
 struct HistoryView: View {
     let session: PartySession
+    @State private var unpaid: Trip?
 
     private var party: Party { session.party }
 
@@ -25,7 +26,14 @@ struct HistoryView: View {
                 Section("History") {
                     ForEach(trips) { trip in
                         LabeledContent {
-                            Text(trip.pickupTime.inMinutes)
+                            VStack(alignment: .trailing) {
+                                Text(trip.pickupTime.inMinutes)
+                                if let payment = party.payment(for: trip) {
+                                    Text(party.currency.describe(payment.amount)).font(.subheadline)
+                                } else if session.canPay(for: trip) {
+                                    Button("Pay") { unpaid = trip }.buttonStyle(.borderless).fontWeight(.semibold)
+                                }
+                            }
                         } label: {
                             Text("\(party.name(of: trip.driver)) picked up \(party.name(of: trip.rider))")
                             Text(trip.pickedUpAt.formatted(date: .abbreviated, time: .shortened))
@@ -48,6 +56,13 @@ struct HistoryView: View {
                     Text("Every pickup ends up here.").foregroundStyle(TuberStyle.muted)
                 }
             }
+        }
+        .sheet(item: $unpaid) { trip in
+            PayCard(session: session, trip: trip)
+                .padding(24)
+                .presentationDetents([.medium])
+                .presentationBackground(TuberStyle.panel)
+                .onChange(of: session.canPay(for: trip)) { unpaid = nil }
         }
         .navigationTitle("Rides")
         .navigationBarTitleDisplayMode(.inline)

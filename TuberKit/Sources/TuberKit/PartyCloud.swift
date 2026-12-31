@@ -23,7 +23,7 @@ public protocol PartyZone: Sendable {
 
     /// A link that lets people in for as long as the party lasts.
     func invitation() async throws(CloudError) -> URL
-    /// Asks iCloud to alert this person whenever a ride changes, even if Tuber isn't running.
+    /// Asks iCloud to alert this person whenever a ride, a payment or a favor changes, even if Tuber isn't running.
     func subscribe() async throws(CloudError)
     /// Leaves the party, or ends it for everyone if this person started it.
     func leave() async throws(CloudError)
@@ -80,7 +80,7 @@ extension CloudError: LocalizedError {
 }
 
 extension PartyCloud {
-    /// What to tell whoever owns this phone, now that something about a ride has changed.
+    /// What to tell whoever owns this phone, now that something in one of their parties has changed.
     public func latestAnnouncement(at now: Date = Date()) async throws(CloudError) -> Announcement? {
         let me = try await me()
         let parties = try await parties { zone async throws(CloudError) in Party(try await zone.records()) }

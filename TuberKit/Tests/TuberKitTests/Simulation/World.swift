@@ -44,6 +44,14 @@ final class World {
         return (phones[0], phones[1])
     }
 
+    /// Taylor, who has just given a ride, and Alex, who hasn't paid for it yet.
+    func finishedRide() async throws -> (taylor: Phone, alex: Phone) {
+        let (taylor, alex) = try await rideInProgress()
+        try await taylor.take(.pickUp, on: taylor.phase?.ride)
+        await settle()
+        return (taylor, alex)
+    }
+
     /// Everyone whose position is in iCloud right now.
     var peopleFollowed: Set<MemberID> {
         Set(icloud.zones.keys.flatMap { icloud.party(in: $0).positions.keys })
@@ -166,6 +174,20 @@ final class Phone {
         await model.leave(try #require(session))
     }
 
+    /// Pays for the last ride that this person took.
+    func pay(_ amount: Int) async throws {
+        let session = try #require(session)
+        try await session.pay(amount, for: #require(session.party.history.first { $0.rider == member }))
+    }
+
+    func cashIn(_ price: Int, for text: String, from helper: Phone) async throws {
+        try await #require(session).cashIn(price, for: text, from: helper.member)
+    }
+
+    func take(_ action: Favor.Action, on favor: Favor?) async throws {
+        try await #require(session).take(action, on: #require(favor))
+    }
+
     func requestRide(note: String = "") async throws {
         try await #require(session).ask(.request, note: note)
     }
@@ -186,7 +208,7 @@ final class Phone {
     /// What the notification service extension does, whether the app is running or not. On screen, the app hears about it too.
     func receiveAlert() async {
         let vague = Announcement(
-            title: "Tuber", body: "There’s news about a ride.", urgency: .high, party: PartyID(rawValue: ""), partyTitle: nil
+            title: "Tuber", body: "There’s news from your party.", urgency: .high, party: PartyID(rawValue: ""), partyTitle: nil
         )
         alerts.append((try? await alertService.latestAnnouncement(at: time.date)) ?? vague)
         if !isInBackground { model.wake() }

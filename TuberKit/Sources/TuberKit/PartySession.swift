@@ -73,6 +73,74 @@ public final class PartySession: Identifiable {
         party.name = name.isEmpty ? nil : name
     }
 
+    /// The money of the party, or `nil` to go back to the usual one.
+    public func rename(currency: Currency?) async throws(CloudError) {
+        if let currency {
+            try await zone.save([currency.record(in: zone.id)], policy: .allKeys)
+        } else {
+            try await zone.delete(recordsNamed: [Currency.recordName(for: Currency.key)])
+        }
+        party.customCurrency = currency
+    }
+
+    public var balance: Int { party.balance(of: me) }
+    public var openFavors: [Favor] { party.openFavors(of: me) }
+
+    /// The ride this member has just taken, if they have yet to say what it was worth.
+    public var unpaidTrip: Trip? {
+        guard let trip = party.history.first(where: { $0.rider == me }), canPay(for: trip) else { return nil }
+        return time.now() < trip.pickedUpAt + 3 * 60 * 60 ? trip : nil
+    }
+
+    public func canPay(for trip: Trip) -> Bool {
+        trip.rider == me && party.payments[trip.id] == nil && party.members[trip.driver] != nil
+    }
+
+    public func pay(_ amount: Int, for trip: Trip) async throws {
+        defer { wake() }
+        var payment = Payment(amount, for: trip, at: time.now())
+        try await commit { current in
+            // An attempt whose reply got lost may have been for another amount.
+            guard let earlier = current.payments[trip.id] else { return [payment] }
+            payment = earlier
+            return []
+        }
+        party.payments[trip.id] = payment
+    }
+
+    public func cashIn(_ price: Int, for text: String, from helper: MemberID) async throws {
+        defer { wake() }
+        var favor = Favor(text, by: me, from: helper, for: price, at: time.now())
+        try await commit { current in
+            // Asking again after a lost reply finds the favor already there.
+            if let earlier = current.openFavors(of: me).first(where: { $0.asksTheSame(as: favor) }) {
+                favor = earlier
+                return []
+            }
+            guard favor.price <= current.balance(of: me) else { throw Favor.TooExpensive(currency: current.currency) }
+            guard let member = current.members[me] else { throw CloudError.partyGone }
+            // Two new favors can't conflict, but two changes to the same member do. So nobody can spend the same money twice at once.
+            return [favor, member]
+        }
+        party.favors[favor.id] = favor
+    }
+
+    public func take(_ action: Favor.Action, on favor: Favor) async throws {
+        defer { wake() }
+        var changed = favor
+        try await commit { current in
+            guard let latest = current.favors[favor.id] else { throw Favor.MovedOn() }
+            changed = try latest.applying(action, by: me, at: time.now())
+            return changed == latest ? [] : [changed]
+        }
+        party.favors[favor.id] = changed
+    }
+
+    /// Whether this member is the one to answer.
+    public func isAsked(for favor: Favor) -> Bool { favor.isOpen && favor.helper == me }
+    /// Whether this member is one of the two people whose business it is.
+    public func isPrivy(to favor: Favor) -> Bool { favor.asker == me || favor.helper == me }
+
     /// Syncs now instead of waiting for the next round.
     func wake() {
         isDue = true
@@ -183,7 +251,7 @@ public final class PartySession: Identifiable {
         }
     }
 
-    /// Changes rides, all or none of them, and only if nobody else has changed one since this phone last looked.
+    /// Changes rides, and keeps following this phone while that takes.
     private func updateRides(_ transition: ([MemberID: Ride]) throws -> [Ride]) async throws {
         // Can't wait for the answer, because iOS only lets this start while Tuber is on screen.
         location.setNeeded(true, by: id)
@@ -194,24 +262,29 @@ public final class PartySession: Identifiable {
             // Nothing has changed, and without a connection no sync will come along to stop following this phone.
             if !isSent { updatePhase() }
         }
+        var latest: [Ride] = []
+        try await commit { current in
+            latest = try transition(current.rides)
+            let changes = latest.filter { $0 != current.rides[$0.asker] }
+            if !changes.isEmpty { isSent = true }
+            // In the same step, so that a ride that ends well goes down in history exactly once.
+            return changes + changes.compactMap(Trip.init)
+        }
+        party.rides.merge(latest.map { ($0.asker, $0) }) { $1 }
+    }
+
+    /// Changes what the party shares, all or none of it, and only if nobody else has changed it since this phone last looked.
+    private func commit(_ transition: (Party) throws -> [any PartyRecord]) async throws {
         // Losing means someone else's change landed, so real contention is over within a few attempts.
         for _ in 0..<5 {
             let records = try await zone.records()
-            let current = Party(records).rides
-            let rides = try transition(current)
-            let changes = rides.filter { $0 != current[$0.asker] }
-            if !changes.isEmpty {
-                isSent = true
-                // In the same step, so that a ride that ends well goes down in history exactly once.
-                let trips = changes.compactMap(Trip.init).map { $0.record(in: zone.id) }
-                let rides = changes.map { $0.record(in: zone.id, replacing: records) }
-                do throws(CloudError) {
-                    try await zone.save(rides + trips, policy: .ifServerRecordUnchanged)
-                } catch .conflict {
-                    continue
-                }
+            let changes = try transition(Party(records))
+            guard !changes.isEmpty else { return }
+            do throws(CloudError) {
+                return try await zone.save(changes.map { $0.record(in: zone.id, replacing: records) }, policy: .ifServerRecordUnchanged)
+            } catch .conflict {
+                continue
             }
-            return party.rides.merge(rides.map { ($0.asker, $0) }) { $1 }
         }
         throw CloudError.conflict
     }

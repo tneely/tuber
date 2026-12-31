@@ -60,6 +60,14 @@ Builds from TestFlight stop working after 90 days, and builds from Xcode within 
 - During a ride, the others can follow you even while you use another app or your phone is locked, but not after you swipe Tuber
   away in the app switcher. Alerts arrive either way.
 
+## Help and privacy
+
+If Tuber can't reach iCloud, check that you're online and signed in to iCloud in Settings, with iCloud Drive on. If alerts don't arrive or
+nobody can see where to find you, allow notifications and precise location for Tuber there.
+
+For anything else, [open an issue](https://github.com/tneely/tuber/issues) or, if it's personal, email
+[tneely417@gmail.com](mailto:tneely417@gmail.com). The [privacy policy](PRIVACY.md) says what Tuber stores, where, and how to delete it.
+
 ## How it works
 
 There is no server to run. Phones can't reach each other directly when they are miles apart or asleep, so iCloud passes everything on.
@@ -88,3 +96,7 @@ The tests run several phones against a simulated iCloud, with races, lost connec
 ```sh
 cd TuberKit && swift test
 ```
+
+## License
+
+[MIT](LICENSE)
